@@ -1,0 +1,38 @@
+name: Release Windows EXE
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Import project & export Windows x86_64
+        run: |
+          mkdir -p builds/windows
+          godot --headless --import
+          godot --headless --export-release "Windows Desktop" builds/windows/KadimMuhurler.exe
+          cd builds/windows && zip -r ../../KadimMuhurler-Windows-x64.zip KadimMuhurler.exe KadimMuhurler.pck
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: KadimMuhurler-Windows-x64.zip
+          name: Kadim Mühürler ${{ github.ref_name }} (Godot 4.3 + Windows .exe)
+          body: |
+            Godot 4.3 motoru ile geliştirilmiş 3D FPS el mührü ve büyü kombinasyon roguelike prototipi.
+
+            ### Hemen Oyna (Kurulumsuz Windows .exe)
+            1. `KadimMuhurler-Windows-x64.zip` dosyasını indir ve bir klasöre çıkar (`KadimMuhurler.exe` ile `KadimMuhurler.pck` aynı klasörde kalmalı).
+            2. `KadimMuhurler.exe` dosyasını çalıştır.
