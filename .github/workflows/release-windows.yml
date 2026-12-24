@@ -20,10 +20,12 @@ jobs:
 
       - name: Import project & export Windows x86_64
         run: |
-          mkdir -p builds/windows
+          mkdir -p ~/.local/share/godot builds/windows
+          ln -sfn /root/.local/share/godot/export_templates ~/.local/share/godot/export_templates
           godot --headless --import
           godot --headless --export-release "Windows Desktop" builds/windows/KadimMuhurler.exe
-          cd builds/windows && zip -r ../../KadimMuhurler-Windows-x64.zip KadimMuhurler.exe KadimMuhurler.pck
+          cd builds/windows
+          zip -r ../../KadimMuhurler-Windows-x64.zip KadimMuhurler.exe KadimMuhurler.pck
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
