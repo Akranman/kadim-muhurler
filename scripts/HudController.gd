@@ -339,28 +339,36 @@ func _build_hud() -> void:
 
 	# Bottom MarginContainer (Q / F / E Slots + Seal Bar)
 	var bot_margin := MarginContainer.new()
-	bot_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bot_margin.add_theme_constant_override("margin_left", 24)
-	bot_margin.add_theme_constant_override("margin_right", 24)
-	bot_margin.add_theme_constant_override("margin_bottom", 14)
+	bot_margin.anchor_left = 0.0
+	bot_margin.anchor_right = 1.0
+	bot_margin.anchor_top = 1.0
+	bot_margin.anchor_bottom = 1.0
+	bot_margin.offset_left = 0.0
+	bot_margin.offset_right = 0.0
+	bot_margin.offset_top = -150.0
+	bot_margin.offset_bottom = -10.0
+	bot_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bot_margin.add_theme_constant_override("margin_left", 16)
+	bot_margin.add_theme_constant_override("margin_right", 16)
+	bot_margin.add_theme_constant_override("margin_bottom", 4)
 	bot_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(bot_margin)
 
 	var bot_vbox := VBoxContainer.new()
-	bot_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	bot_vbox.alignment = BoxContainer.ALIGNMENT_END
 	bot_vbox.add_theme_constant_override("separation", 8)
 	bot_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bot_margin.add_child(bot_vbox)
 
 	var hands_row := HBoxContainer.new()
 	hands_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hands_row.add_theme_constant_override("separation", 12)
+	hands_row.add_theme_constant_override("separation", 10)
 	hands_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bot_vbox.add_child(hands_row)
 
 	# Left Slot [Q]
 	_left_slot = PanelContainer.new()
-	_left_slot.custom_minimum_size = Vector2(265, 0)
+	_left_slot.custom_minimum_size = Vector2(240, 0)
 	_left_slot.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 8))
 	hands_row.add_child(_left_slot)
 	var lv := VBoxContainer.new()
@@ -383,8 +391,8 @@ func _build_hud() -> void:
 
 	# Center Fusion Bridge [F]
 	_fusion_panel = PanelContainer.new()
-	_fusion_panel.custom_minimum_size = Vector2(260, 0)
-	_fusion_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 16, 8))
+	_fusion_panel.custom_minimum_size = Vector2(235, 0)
+	_fusion_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 8))
 	hands_row.add_child(_fusion_panel)
 	var fv := VBoxContainer.new()
 	fv.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -404,7 +412,7 @@ func _build_hud() -> void:
 
 	# Right Slot [E]
 	_right_slot = PanelContainer.new()
-	_right_slot.custom_minimum_size = Vector2(265, 0)
+	_right_slot.custom_minimum_size = Vector2(240, 0)
 	_right_slot.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 8))
 	hands_row.add_child(_right_slot)
 	var rv := VBoxContainer.new()
