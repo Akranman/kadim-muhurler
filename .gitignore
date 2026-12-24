@@ -1,0 +1,7 @@
+# Godot 4 generated caches and local builds
+.godot/
+builds/
+*.translation
+export.cfg
+*.tmp
+.DS_Store

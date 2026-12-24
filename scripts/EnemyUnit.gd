@@ -1,0 +1,273 @@
+class_name EnemyUnit
+extends CharacterBody3D
+
+signal died_unit(enemy: EnemyUnit)
+signal damaged_unit(world_pos: Vector3, amount: int, is_crit: bool, color: Color)
+signal ranged_attack(origin: Vector3, target_pos: Vector3, damage: float)
+
+var enemy_id := 0
+var enemy_type := "minion"
+var score_value := 100
+var max_hp := 65.0
+var hp := 65.0
+var move_speed := 3.1
+var attack_damage := 10.0
+var attack_range := 2.05
+var radius := 0.72
+var is_ranged := false
+
+var alive := true
+var knock_vel := Vector3.ZERO
+var wall_slam_bonus := 0.0
+var burn_dps := 0.0
+var burn_timer := 0.0
+var burn_tick := 0.0
+var stun_timer := 0.0
+var slow_factor := 0.0
+var slow_timer := 0.0
+var flash_timer := 0.0
+
+var _model: Node3D
+var _anim_player: AnimationPlayer
+var _meshes: Array[MeshInstance3D] = []
+var _materials: Array[StandardMaterial3D] = []
+var _spawn_timer := 0.0
+var _death_timer := 0.0
+var _attack_cd := 0.8
+var _attack_anim_timer := 0.0
+var _run_clip := ""
+var _attack_clip := ""
+var _death_clip := ""
+var _current_clip := ""
+
+
+func setup(eid: int, etype: String, cfg: Dictionary, scene: PackedScene, wave_scale: float) -> void:
+	enemy_id = eid
+	enemy_type = etype
+	score_value = int(cfg["score"])
+	max_hp = roundf(float(cfg["hp"]) * wave_scale)
+	hp = max_hp
+	move_speed = float(cfg["speed"])
+	attack_damage = float(cfg["damage"])
+	attack_range = float(cfg["attack_range"])
+	radius = float(cfg["radius"])
+	is_ranged = bool(cfg.get("ranged", false))
+
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = radius * 0.85
+	cap.height = 1.9
+	col.shape = cap
+	col.position = Vector3(0.0, 0.95, 0.0)
+	add_child(col)
+
+	_model = scene.instantiate() as Node3D
+	_model.scale = Vector3.ONE * float(cfg.get("scale", 1.0))
+	add_child(_model)
+
+	_collect_visuals(_model)
+	_anim_player = _find_anim_player(_model)
+	if _anim_player != null:
+		var spawn_clip := _pick_clip(["Spawn_Ground_Skeletons", "Spawn_Ground"])
+		_run_clip = _pick_clip(cfg["run_clips"])
+		_attack_clip = _pick_clip(cfg["attack_clips"])
+		_death_clip = _pick_clip(["Death_C_Skeletons", "Death_A"])
+
+		# Explicitly enable LOOP_LINEAR on locomotion animations
+		for lname in ["Running_A", "Running_B", "Walking_A", "Walking_D_Skeletons", "Idle", "Idle_Combat"]:
+			if _anim_player.has_animation(lname):
+				var anim := _anim_player.get_animation(lname)
+				if anim != null:
+					anim.loop_mode = Animation.LOOP_LINEAR
+
+		if spawn_clip != "":
+			_play_clip(spawn_clip)
+			_spawn_timer = 0.95
+		elif _run_clip != "":
+			_play_clip(_run_clip)
+
+
+func _collect_visuals(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.extra_cull_margin = 1.0
+		_meshes.append(mi)
+		var mat := mi.get_active_material(0)
+		if mat is StandardMaterial3D:
+			var dup := mat.duplicate() as StandardMaterial3D
+			dup.emission_enabled = true
+			dup.emission = Color.BLACK
+			dup.emission_energy_multiplier = 0.0
+			mi.material_override = dup
+			_materials.append(dup)
+	for child in node.get_children():
+		_collect_visuals(child)
+
+
+func _find_anim_player(node: Node) -> AnimationPlayer:
+	if node is AnimationPlayer:
+		return node as AnimationPlayer
+	for child in node.get_children():
+		var res := _find_anim_player(child)
+		if res != null:
+			return res
+	return null
+
+
+func _pick_clip(preferred: Array) -> String:
+	if _anim_player == null:
+		return ""
+	for n in preferred:
+		var s := String(n)
+		if _anim_player.has_animation(s):
+			return s
+	var all := _anim_player.get_animation_list()
+	return all[0] if all.size() > 0 else ""
+
+
+func _play_clip(clip_name: String, blend: float = 0.16) -> void:
+	if _anim_player == null or clip_name == "" or _current_clip == clip_name:
+		return
+	if _anim_player.has_animation(clip_name):
+		_anim_player.play(clip_name, blend)
+		_current_clip = clip_name
+
+
+func apply_damage(amount: float, opts: Dictionary = {}) -> void:
+	if not alive or amount <= 0.0:
+		return
+	var final_dmg := maxf(1.0, roundf(amount))
+	hp -= final_dmg
+	flash_timer = 0.12
+
+	var kb_strength := float(opts.get("knockback_strength", 0.0))
+	if opts.has("knockback_dir") and kb_strength != 0.0:
+		var kb_dir: Vector3 = opts["knockback_dir"]
+		knock_vel.x += kb_dir.x * kb_strength
+		knock_vel.z += kb_dir.z * kb_strength
+		wall_slam_bonus = maxf(wall_slam_bonus, float(opts.get("wall_slam_bonus", 0.0)))
+
+	var b_dps := float(opts.get("burn_dps", 0.0))
+	var b_dur := float(opts.get("burn_duration", 0.0))
+	if b_dps > 0.0 and b_dur > 0.0:
+		burn_dps = maxf(burn_dps, b_dps)
+		burn_timer = maxf(burn_timer, b_dur)
+
+	var st := float(opts.get("stun_duration", 0.0))
+	if st > 0.0:
+		stun_timer = maxf(stun_timer, st)
+
+	var sf := float(opts.get("slow_factor", 0.0))
+	var sd := float(opts.get("slow_duration", 0.0))
+	if sf > 0.0 and sd > 0.0:
+		slow_factor = maxf(slow_factor, sf)
+		slow_timer = maxf(slow_timer, sd)
+
+	var col: Color = opts.get("color", Color("#f4efe6"))
+	var is_crit := bool(opts.get("is_crit", false))
+	damaged_unit.emit(global_position + Vector3(0.0, 2.0, 0.0), int(final_dmg), is_crit, col)
+
+	if hp <= 0.0:
+		_die()
+
+
+func _die() -> void:
+	if not alive:
+		return
+	alive = false
+	_death_timer = 1.6
+	collision_layer = 0
+	collision_mask = 0
+	_play_clip(_death_clip, 0.1)
+	died_unit.emit(self)
+
+
+func tick_ai(delta: float, player: PlayerController) -> bool:
+	# Returns false when ready to queue_free()
+	if not alive:
+		_death_timer -= delta
+		if _death_timer <= 0.45:
+			global_position.y -= delta * 1.4
+		return _death_timer > 0.0
+
+	# Emissive hit flash / burn tint
+	if flash_timer > 0.0:
+		flash_timer -= delta
+		for m in _materials:
+			m.emission = Color.WHITE
+			m.emission_energy_multiplier = 0.72
+	elif burn_timer > 0.0:
+		for m in _materials:
+			m.emission = Color("#f97316")
+			m.emission_energy_multiplier = 0.30
+	else:
+		for m in _materials:
+			m.emission_energy_multiplier = 0.0
+
+	if burn_timer > 0.0:
+		burn_timer -= delta
+		burn_tick -= delta
+		if burn_tick <= 0.0:
+			burn_tick = 0.5
+			apply_damage(maxf(2.0, burn_dps * 0.5), {"color": Color("#f97316")})
+			if not alive:
+				return true
+
+	if slow_timer > 0.0:
+		slow_timer -= delta
+		if slow_timer <= 0.0:
+			slow_factor = 0.0
+
+	_attack_cd = maxf(0.0, _attack_cd - delta)
+	_attack_anim_timer = maxf(0.0, _attack_anim_timer - delta)
+
+	if _spawn_timer > 0.0:
+		_spawn_timer -= delta
+		if _spawn_timer <= 0.0 and _run_clip != "":
+			_play_clip(_run_clip)
+		return true
+
+	# Face player (+Z forward on KayKit Skeleton GLBs)
+	var to_p := player.global_position - global_position
+	to_p.y = 0.0
+	var dist := to_p.length()
+	if dist > 0.02 and _model != null:
+		_model.rotation.y = atan2(to_p.x, to_p.z)
+
+	var move_vec := Vector3.ZERO
+	if stun_timer > 0.0:
+		stun_timer -= delta
+	elif dist > attack_range:
+		var dir := to_p.normalized()
+		move_vec = dir * (move_speed * (1.0 - slow_factor))
+		if _attack_anim_timer <= 0.0 and _run_clip != "":
+			_play_clip(_run_clip)
+	elif _attack_cd <= 0.0:
+		_attack_cd = 2.4 if is_ranged else 1.35
+		_attack_anim_timer = 0.65
+		if _attack_clip != "":
+			_play_clip(_attack_clip, 0.1)
+		if is_ranged:
+			ranged_attack.emit(global_position + Vector3(0.0, 1.45, 0.0), player.get_eye_position() - Vector3(0.0, 0.2, 0.0), attack_damage)
+		else:
+			player.take_damage(attack_damage)
+
+	var prev_kb := knock_vel.length()
+	velocity.x = move_vec.x + knock_vel.x
+	velocity.z = move_vec.z + knock_vel.z
+	if not is_on_floor():
+		velocity.y -= 18.0 * delta
+	else:
+		velocity.y = -0.1
+
+	move_and_slide()
+
+	if is_on_wall() and prev_kb > 8.5 and wall_slam_bonus > 0.0:
+		var bonus := wall_slam_bonus
+		wall_slam_bonus = 0.0
+		apply_damage(bonus, {"is_crit": true, "color": Color("#38bdf8")})
+
+	knock_vel *= exp(-8.5 * delta)
+	global_position.x = clampf(global_position.x, -16.9, 16.9)
+	global_position.z = clampf(global_position.z, -16.9, 16.9)
+	return true
