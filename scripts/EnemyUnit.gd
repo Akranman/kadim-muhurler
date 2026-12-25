@@ -53,6 +53,9 @@ func setup(eid: int, etype: String, cfg: Dictionary, scene: PackedScene, wave_sc
 	radius = float(cfg["radius"])
 	is_ranged = bool(cfg.get("ranged", false))
 
+	# Layer 4 = Enemy, Mask 1 | 4 = Arena + other Enemies (never rigid-shoves Player on layer 2)
+	collision_layer = 4
+	collision_mask = 1 | 4
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = radius * 0.85
@@ -268,6 +271,6 @@ func tick_ai(delta: float, player: PlayerController) -> bool:
 		apply_damage(bonus, {"is_crit": true, "color": Color("#38bdf8")})
 
 	knock_vel *= exp(-8.5 * delta)
-	global_position.x = clampf(global_position.x, -16.9, 16.9)
-	global_position.z = clampf(global_position.z, -16.9, 16.9)
+	global_position.x = clampf(global_position.x, -DungeonArena.PLAYABLE_LIMIT, DungeonArena.PLAYABLE_LIMIT)
+	global_position.z = clampf(global_position.z, -DungeonArena.PLAYABLE_LIMIT, DungeonArena.PLAYABLE_LIMIT)
 	return true

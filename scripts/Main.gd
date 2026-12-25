@@ -2,6 +2,7 @@ extends Node3D
 
 var arena: DungeonArena
 var player: PlayerController
+var menu_camera: Camera3D
 var sound: SoundEngine
 var enemies: EnemyManager
 var spells: SpellSystem
@@ -36,6 +37,17 @@ func _ready() -> void:
 	player.name = "PlayerController"
 	add_child(player)
 	player.configure_stats(stats)
+
+	menu_camera = Camera3D.new()
+	menu_camera.name = "MenuCamera"
+	menu_camera.fov = 56.0
+	menu_camera.near = 0.1
+	menu_camera.far = 240.0
+	menu_camera.position = Vector3(0.0, 8.5, 24.0)
+	menu_camera.current = true
+	add_child(menu_camera)
+	menu_camera.look_at(Vector3(0.0, 2.0, 0.0), Vector3.UP)
+	player.camera.current = false
 
 	enemies = EnemyManager.new()
 	enemies.name = "EnemyManager"
@@ -81,6 +93,8 @@ func _ready() -> void:
 	player.cast_single_requested.connect(func(side): spells.cast_single(side))
 	player.cast_fusion_requested.connect(func(): spells.cast_fusion())
 	player.look_sway.connect(func(rel): hands.add_look_sway(rel))
+	player.jumped.connect(func(): hands.trigger_jump_impulse())
+	player.landed.connect(func(imp): hands.trigger_land_impulse(imp))
 	player.dashed.connect(func(): sound.play("dash"))
 	player.damaged.connect(func(_hp, _max):
 		sound.play("hurt")
@@ -111,9 +125,6 @@ func _ready() -> void:
 			spells.select_seal(id)
 	)
 	hud.upgrade_picked.connect(_on_upgrade_picked)
-
-	# Position camera nicely for the menu orbit
-	player.camera.position = Vector3(0.0, 1.65, 0.0)
 
 
 func _default_stats() -> Dictionary:
@@ -159,19 +170,39 @@ func start_new_run() -> void:
 	wave_clear_wait = 0.0
 	hud.update_score(0)
 	player.reset_player()
+	menu_camera.current = false
+	player.camera.current = true
+	hud.set_camera(player.camera)
 	enemies.reset_all()
 	spells.reset_spells()
 	_vm_container.visible = true
 	hud.show_hud()
 	state = "playing"
 	player.set_playing(true)
+	hud.set_gameplay_cursor_captured(true)
 
-	# Queue Wave 1 + immediate welcoming skeleton pair
+	# Queue Wave 1 + immediate welcoming skeleton pair ~28.7m ahead in the grand hall
 	_queue_wave(1)
-	enemies.spawn_enemy("minion", Vector3(-4.0, 0.0, -9.2), 1.0)
-	enemies.spawn_enemy("minion", Vector3(4.0, 0.0, -9.2), 1.0)
+	enemies.spawn_enemy("minion", Vector3(-6.5, 0.0, -12.0), 1.0)
+	enemies.spawn_enemy("minion", Vector3(6.5, 0.0, -12.0), 1.0)
 	wave_breather = 5.0
 	hud.update_wave(1, enemies.get_alive_count() + wave_queue.size(), "Mühürlerini dene — sonraki grup 5s")
+
+
+func _pick_far_spawn_point() -> Vector3:
+	var candidates: Array[Vector3] = []
+	var farthest := arena.spawn_points[0]
+	var best_dist := -1.0
+	for sp in arena.spawn_points:
+		var d := sp.distance_to(player.global_position)
+		if d > best_dist:
+			best_dist = d
+			farthest = sp
+		if d >= 20.0:
+			candidates.append(sp)
+	if candidates.size() > 0:
+		return candidates[randi() % candidates.size()]
+	return farthest
 
 
 func _queue_wave(wave_num: int) -> void:
@@ -195,6 +226,7 @@ func toggle_pause() -> void:
 	if state == "playing":
 		state = "paused"
 		player.set_playing(false)
+		hud.set_gameplay_cursor_captured(false)
 		hud.set_grimoire_open(false)
 		hud.set_paused(true)
 	elif state == "paused" or state == "grimoire":
@@ -206,12 +238,14 @@ func resume_game() -> void:
 	hud.set_paused(false)
 	hud.set_grimoire_open(false)
 	player.set_playing(true)
+	hud.set_gameplay_cursor_captured(true)
 
 
 func toggle_grimoire() -> void:
 	if state == "playing" or state == "paused":
 		state = "grimoire"
 		player.set_playing(false)
+		hud.set_gameplay_cursor_captured(false)
 		hud.set_paused(false)
 		hud.render_grimoire(spells.discovered_base, spells.discovered_fusions)
 		hud.set_grimoire_open(true)
@@ -222,6 +256,7 @@ func toggle_grimoire() -> void:
 func _trigger_wave_complete() -> void:
 	state = "upgrade"
 	player.set_playing(false)
+	hud.set_gameplay_cursor_captured(false)
 	var pool := SpellDefinitions.UPGRADES.duplicate(true)
 	pool.shuffle()
 	var choices: Array[Dictionary] = []
@@ -248,24 +283,43 @@ func _on_upgrade_picked(upgrade_id: String) -> void:
 func _trigger_gameover() -> void:
 	state = "gameover"
 	player.set_playing(false)
+	hud.set_gameplay_cursor_captured(false)
 	hud.show_gameover(wave, score, kills, spells.discovered_fusions.size())
+
+
+func _physics_process(delta: float) -> void:
+	if state != "playing":
+		return
+	var dt := minf(0.05, delta)
+	spells.tick_spells(dt)
+	enemies.tick_enemies(dt, player)
+
+	# Gentle soft horizontal separation so enemies never overlap into the player camera
+	var ppos := player.global_position
+	for e in enemies.get_alive():
+		var diff := e.global_position - ppos
+		diff.y = 0.0
+		var dist := diff.length()
+		if dist < 0.95:
+			var push_dir := diff.normalized() if dist > 0.001 else Vector3(0.0, 0.0, -1.0)
+			var push := (0.95 - dist) * 0.55
+			e.global_position.x = clampf(e.global_position.x + push_dir.x * push, -DungeonArena.PLAYABLE_LIMIT, DungeonArena.PLAYABLE_LIMIT)
+			e.global_position.z = clampf(e.global_position.z + push_dir.z * push, -DungeonArena.PLAYABLE_LIMIT, DungeonArena.PLAYABLE_LIMIT)
 
 
 func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 	if state == "menu":
-		menu_angle += dt * 0.16
-		var cam_pos := Vector3(sin(menu_angle) * 11.5, 4.0, cos(menu_angle) * 11.5)
-		player.camera.global_position = cam_pos
-		player.camera.look_at(Vector3(0.0, 1.4, 0.0), Vector3.UP)
+		menu_angle += dt * 0.14
+		var cam_pos := Vector3(sin(menu_angle) * 24.0, 8.5, cos(menu_angle) * 24.0)
+		menu_camera.global_position = cam_pos
+		menu_camera.look_at(Vector3(0.0, 2.0, 0.0), Vector3.UP)
 		return
 
 	if state != "playing":
 		return
 
-	spells.tick_spells(dt)
-	enemies.tick_enemies(dt, player)
-	hands.update_hands(dt, player.get_move_speed())
+	hands.update_hands(dt, player.get_move_speed(), player.get_vertical_velocity(), player.is_dashing())
 	hud.update_vitals(player.hp, player.max_hp, player.get_dash_ready_ratio())
 
 	if wave_breather > 0.0:
@@ -274,8 +328,8 @@ func _process(delta: float) -> void:
 		wave_spawn_timer -= dt
 		if wave_spawn_timer <= 0.0 and enemies.get_alive_count() < 12:
 			var etype: String = wave_queue.pop_front()
-			var sp := arena.spawn_points[randi() % arena.spawn_points.size()]
-			var spawn_pos := sp + Vector3(randf_range(-1.1, 1.1), 0.0, randf_range(-1.1, 1.1))
+			var sp := _pick_far_spawn_point()
+			var spawn_pos := sp + Vector3(randf_range(-1.6, 1.6), 0.0, randf_range(-1.6, 1.6))
 			enemies.spawn_enemy(etype, spawn_pos, 1.0 + float(wave - 1) * 0.16)
 			wave_spawn_timer = maxf(0.65, 1.65 - float(wave) * 0.1)
 

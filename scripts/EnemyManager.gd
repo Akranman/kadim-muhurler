@@ -174,7 +174,7 @@ func tick_enemies(delta: float, player: PlayerController) -> void:
 		b["age"] = float(b["age"]) + delta
 		sp.global_position += (b["vel"] as Vector3) * delta
 		var hit_p := sp.global_position.distance_to(p_pos) < 0.95
-		var out := float(b["age"]) > 3.6 or absf(sp.global_position.x) > 17.5 or absf(sp.global_position.z) > 17.5 or sp.global_position.y < 0.1
+		var out := float(b["age"]) > 5.0 or absf(sp.global_position.x) > DungeonArena.ARENA_HALF_SIZE or absf(sp.global_position.z) > DungeonArena.ARENA_HALF_SIZE or sp.global_position.y < 0.1
 		if hit_p:
 			player.take_damage(float(b["dmg"]))
 			sp.queue_free()

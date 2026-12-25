@@ -645,6 +645,33 @@ static func get_base_spell(seal_a: int, seal_b: int) -> Dictionary:
 	return BASE_SPELLS["0-0"].duplicate(true)
 
 
+const MODIFIER_BY_ID: Dictionary = {
+	"kinetic_wave": "KİNETİK",
+	"fireball": "ALEVLİ",
+	"chain_lightning": "ŞİMŞEK",
+	"void_orb": "HİÇLİK",
+	"magma_lance": "MAGMA",
+	"storm_hammer": "FIRTINA",
+	"gravity_crush": "ÇEKİM",
+	"plasma_beam": "PLAZMA",
+	"infernal_seed": "CEHENNEM",
+	"shadow_spark": "GÖLGE",
+}
+
+const HEAD_BY_ID: Dictionary = {
+	"kinetic_wave": "ŞOK DALGASI",
+	"fireball": "ATEŞ KÜRESİ",
+	"chain_lightning": "YILDIRIM AĞI",
+	"void_orb": "GİRDABI",
+	"magma_lance": "MIZRAĞI",
+	"storm_hammer": "ÇEKİCİ",
+	"gravity_crush": "EZMESİ",
+	"plasma_beam": "IŞINI",
+	"infernal_seed": "TOHUMU",
+	"shadow_spark": "KIVILCIMLARI",
+}
+
+
 static func compose_fusion_spell(spell_a: Dictionary, spell_b: Dictionary) -> Dictionary:
 	var sig_key := str_pair_key(spell_a["id"], spell_b["id"])
 	if SIGNATURE_FUSIONS.has(sig_key):
@@ -657,11 +684,15 @@ static func compose_fusion_spell(spell_a: Dictionary, spell_b: Dictionary) -> Di
 	var col_b: Color = spell_b["color"]
 	var blended := col_a.lerp(col_b, 0.5)
 
-	var a_parts: PackedStringArray = String(spell_a["name"]).split(" ")
-	var b_parts: PackedStringArray = String(spell_b["name"]).split(" ")
-	var a_first := a_parts[0]
-	var b_last := b_parts[b_parts.size() - 1]
-	var fused_name := ("YÜCE %s" % spell_a["name"]).to_upper() if a_first == b_last else ("%s %s" % [a_first, b_last]).to_upper()
+	var id_a := String(spell_a["id"])
+	var id_b := String(spell_b["id"])
+	var fused_name: String
+	if id_a == id_b:
+		fused_name = ("YÜCE %s" % String(spell_a["name"])).to_upper()
+	else:
+		var mod_word: String = String(MODIFIER_BY_ID.get(id_a, String(spell_a["name"]).split(" ")[0])).to_upper()
+		var head_word: String = String(HEAD_BY_ID.get(id_b, String(spell_b["name"]))).to_upper()
+		fused_name = "%s %s" % [mod_word, head_word]
 
 	var has_vortex: bool = float(spell_a.get("pull_radius", 0.0)) > 3.0 or float(spell_b.get("pull_radius", 0.0)) > 3.0
 	var has_blast: bool = float(spell_a.get("aoe_radius", 0.0)) >= 4.0 or float(spell_b.get("aoe_radius", 0.0)) >= 4.0

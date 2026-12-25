@@ -89,34 +89,45 @@ func sign_hand(side: String) -> void:
 		_sound.play("seal_%d" % active_seal)
 
 	if pending_left_seal != null and pending_right_seal != null:
-		var base_spell := SpellDefinitions.get_base_spell(int(pending_left_seal), int(pending_right_seal))
+		var l_seal := int(pending_left_seal)
+		var r_seal := int(pending_right_seal)
+		var base_spell := SpellDefinitions.get_base_spell(l_seal, r_seal)
 		pending_left_seal = null
 		pending_right_seal = null
 
+		var target_slot := "left"
 		if left_spell == null:
 			left_spell = base_spell
+			target_slot = "left"
 			_next_replace_slot = "right"
 		elif right_spell == null:
 			right_spell = base_spell
+			target_slot = "right"
 			_next_replace_slot = "left"
 		else:
 			if _next_replace_slot == "left":
 				left_spell = base_spell
+				target_slot = "left"
 				_next_replace_slot = "right"
 			else:
 				right_spell = base_spell
+				target_slot = "right"
 				_next_replace_slot = "left"
 
 		discovered_base[base_spell["id"]] = true
 		if _hands != null:
-			_hands.trigger_seal_clasp()
+			_hands.set_pending_seals(null, null)
+			_hands.set_held_spells(left_spell, right_spell)
+			_hands.trigger_dual_seal_synthesis(l_seal, r_seal, target_slot, base_spell["color"])
+			_hands.trigger_hand_sign(side, active_seal)
 		if _sound != null:
 			_sound.play("spell_formed")
 		banner_requested.emit("TEMEL BÜYÜ HAZIR", base_spell["name"], base_spell["short"], base_spell["color"])
-
-	if _hands != null:
-		_hands.set_pending_seals(pending_left_seal, pending_right_seal)
-		_hands.set_held_spells(left_spell, right_spell)
+	else:
+		if _hands != null:
+			_hands.set_pending_seals(pending_left_seal, pending_right_seal)
+			_hands.set_held_spells(left_spell, right_spell)
+			_hands.trigger_hand_sign(side, active_seal)
 	_emit_state()
 
 
@@ -177,11 +188,24 @@ func _emit_state() -> void:
 
 
 func _get_aim(side: String) -> Dictionary:
-	var dir := _player.get_look_direction()
-	var right := dir.cross(Vector3.UP).normalized()
-	var off := -0.35 if side == "left" else (0.35 if side == "right" else 0.0)
-	var origin := _player.get_eye_position() + dir * 0.85 + right * off + Vector3(0.0, -0.22, 0.0)
-	return {"origin": origin, "dir": dir}
+	var eye := _player.get_eye_position()
+	var look_dir := _player.get_look_direction()
+	var right := look_dir.cross(Vector3.UP).normalized()
+	var off := -0.28 if side == "left" else (0.28 if side == "right" else 0.0)
+	var origin := eye + look_dir * 0.78 + right * off + Vector3(0.0, -0.20, 0.0)
+
+	var target_pt := eye + look_dir * 45.0
+	var world := get_world_3d()
+	if world != null and world.direct_space_state != null:
+		var query := PhysicsRayQueryParameters3D.create(eye, eye + look_dir * 65.0, 1 | 4)
+		var hit: Dictionary = world.direct_space_state.intersect_ray(query)
+		if not hit.is_empty():
+			var hp: Vector3 = hit["position"]
+			if eye.distance_to(hp) >= 3.5:
+				target_pt = hp
+
+	var aim_dir := (target_pt - origin).normalized()
+	return {"origin": origin, "dir": aim_dir}
 
 
 func _execute_spell(spell: Dictionary, is_fusion: bool, side: String) -> void:
@@ -195,6 +219,9 @@ func _execute_spell(spell: Dictionary, is_fusion: bool, side: String) -> void:
 	var base_ch := int(spell.get("chain_count", 0))
 	eff["chain_count"] = base_ch + int(_stats_ref.get("extra_chains", 0)) if base_ch > 0 else 0
 	eff["is_fusion"] = is_fusion
+
+	if _player != null:
+		_player.add_shake(0.14 if is_fusion else 0.05)
 
 	var aim := _get_aim(side)
 	var origin: Vector3 = aim["origin"]
@@ -316,27 +343,77 @@ func _spawn_burst(pos: Vector3, color: Color, amount: int = 24, speed: float = 8
 	_bursts.append({"node": p, "age": 0.0, "dur": life + 0.15})
 
 
-func _spawn_lightning(a: Vector3, b: Vector3, color: Color, dur: float = 0.24) -> void:
+func _build_ribbon_mesh(pts: PackedVector3Array, half_width: float) -> ImmediateMesh:
 	var im := ImmediateMesh.new()
-	im.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-	var segs := 9
+	if pts.size() < 2:
+		return im
+	var eye := _player.get_eye_position() if _player != null else Vector3.ZERO
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in range(pts.size()):
+		var pt := pts[i]
+		var seg_dir: Vector3
+		if i == 0:
+			seg_dir = (pts[1] - pts[0])
+		elif i == pts.size() - 1:
+			seg_dir = (pts[i] - pts[i - 1])
+		else:
+			seg_dir = (pts[i + 1] - pts[i - 1])
+		if seg_dir.length_squared() < 0.0001:
+			seg_dir = Vector3.FORWARD
+		else:
+			seg_dir = seg_dir.normalized()
+		var cam_dir := (eye - pt)
+		if cam_dir.length_squared() < 0.0001:
+			cam_dir = Vector3.UP
+		else:
+			cam_dir = cam_dir.normalized()
+		var side := seg_dir.cross(cam_dir)
+		if side.length_squared() < 0.0001:
+			side = Vector3.RIGHT
+		else:
+			side = side.normalized()
+		side *= half_width
+		im.surface_add_vertex(pt - side)
+		im.surface_add_vertex(pt + side)
+	im.surface_end()
+	return im
+
+
+func _spawn_lightning(a: Vector3, b: Vector3, color: Color, dur: float = 0.26) -> void:
+	var pts := PackedVector3Array()
+	var segs := 10
 	for i in range(segs + 1):
 		var t := float(i) / float(segs)
 		var pt := a.lerp(b, t)
 		if i > 0 and i < segs:
-			pt += Vector3(randf_range(-0.22, 0.22), randf_range(-0.22, 0.22), randf_range(-0.22, 0.22))
-		im.surface_add_vertex(pt)
-	im.surface_end()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.albedo_color = color
-	var mi := MeshInstance3D.new()
-	mi.mesh = im
-	mi.material_override = mat
-	add_child(mi)
-	_bolts.append({"node": mi, "mat": mat, "age": 0.0, "dur": dur})
+			pt += Vector3(randf_range(-0.24, 0.24), randf_range(-0.24, 0.24), randf_range(-0.24, 0.24))
+		pts.append(pt)
+
+	var root := Node3D.new()
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	outer_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	outer_mat.albedo_color = Color(color.r, color.g, color.b, 0.92)
+	var outer_mi := MeshInstance3D.new()
+	outer_mi.mesh = _build_ribbon_mesh(pts, 0.14)
+	outer_mi.material_override = outer_mat
+	root.add_child(outer_mi)
+
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	core_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.98)
+	var core_mi := MeshInstance3D.new()
+	core_mi.mesh = _build_ribbon_mesh(pts, 0.055)
+	core_mi.material_override = core_mat
+	root.add_child(core_mi)
+
+	add_child(root)
+	_bolts.append({"node": root, "mat": outer_mat, "core_mat": core_mat, "age": 0.0, "dur": dur})
 
 
 func _cast_wave(origin: Vector3, dir: Vector3, spell: Dictionary) -> void:
@@ -372,13 +449,13 @@ func _cast_wave(origin: Vector3, dir: Vector3, spell: Dictionary) -> void:
 func _cast_chain(origin: Vector3, dir: Vector3, spell: Dictionary) -> void:
 	var first := _find_aimed(origin, dir, float(spell.get("range", 28.0)), 2.8)
 	if first == null:
-		var miss := origin + dir * 14.0
-		_spawn_lightning(origin, miss, spell["color"], 0.22)
+		var miss := origin + dir * 18.0
+		_spawn_lightning(origin, miss, spell["color"], 0.24)
 		_spawn_burst(miss, spell["color"], 12, 4.0, 0.25, 0.26)
 		return
 	var visited := {first.enemy_id: true}
 	var pt := first.global_position + Vector3(0.0, 1.15, 0.0)
-	_spawn_lightning(origin, pt, spell["color"], 0.28)
+	_spawn_lightning(origin, pt, spell["color"], 0.30)
 	_spawn_burst(pt, spell["secondary"], 14, 6.0, 0.3, 0.28)
 	_apply_hit(first, spell, dir)
 	_perform_chains(first, spell, visited)
@@ -388,13 +465,13 @@ func _perform_chains(src: EnemyUnit, spell: Dictionary, visited: Dictionary) -> 
 	var cur := src
 	var rem := int(spell.get("chain_count", 0))
 	while rem > 0:
-		var nxt := _enemies.find_nearest(cur.global_position, 9.5, visited)
+		var nxt := _enemies.find_nearest(cur.global_position, 11.5, visited)
 		if nxt == null:
 			break
 		visited[nxt.enemy_id] = true
 		var a := cur.global_position + Vector3(0.0, 1.15, 0.0)
 		var b := nxt.global_position + Vector3(0.0, 1.15, 0.0)
-		_spawn_lightning(a, b, spell["color"], 0.26)
+		_spawn_lightning(a, b, spell["color"], 0.28)
 		_spawn_burst(b, spell["color"], 10, 4.5, 0.24, 0.24)
 		var copy := spell.duplicate(true)
 		copy["damage"] = roundf(float(spell["damage"]) * 0.88)
@@ -404,18 +481,34 @@ func _perform_chains(src: EnemyUnit, spell: Dictionary, visited: Dictionary) -> 
 
 
 func _start_beam(spell: Dictionary) -> void:
-	var mi := MeshInstance3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.albedo_color = spell["color"]
-	mi.material_override = mat
-	var end_glow := _make_sprite(spell["secondary"], 0.022 if bool(spell["is_fusion"]) else 0.014, 0.95)
-	mi.add_child(end_glow)
-	add_child(mi)
+	var root := Node3D.new()
+	var outer_mi := MeshInstance3D.new()
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	outer_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	outer_mat.albedo_color = Color((spell["color"] as Color).r, (spell["color"] as Color).g, (spell["color"] as Color).b, 0.78)
+	outer_mi.material_override = outer_mat
+	root.add_child(outer_mi)
+
+	var core_mi := MeshInstance3D.new()
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	core_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.96)
+	core_mi.material_override = core_mat
+	root.add_child(core_mi)
+
+	var end_glow := _make_sprite(spell["secondary"], 0.024 if bool(spell["is_fusion"]) else 0.015, 0.95)
+	root.add_child(end_glow)
+	add_child(root)
 	_beams.append({
-		"node": mi,
+		"node": root,
+		"outer_mi": outer_mi,
+		"core_mi": core_mi,
 		"end_glow": end_glow,
 		"spell": spell,
 		"age": 0.0,
@@ -583,14 +676,14 @@ func tick_spells(delta: float) -> void:
 		var p: Dictionary = _projectiles[i]
 		var node: Node3D = p["node"]
 		p["age"] = float(p["age"]) + delta
-		if float(p["age"]) >= 3.4:
+		if float(p["age"]) >= 4.6:
 			node.queue_free()
 			_projectiles.remove_at(i)
 			continue
 
 		var sp: Dictionary = p["spell"]
 		if bool(p["is_homing"]) or String(sp["delivery"]) == "seed":
-			var tgt := _enemies.find_nearest(node.global_position, 18.0, p["hit_ids"])
+			var tgt := _enemies.find_nearest(node.global_position, 26.0, p["hit_ids"])
 			if tgt != null:
 				var desired := (tgt.global_position + Vector3(0.0, 1.05, 0.0) - node.global_position).normalized() * float(sp.get("speed", 22.0))
 				p["vel"] = (p["vel"] as Vector3).lerp(desired, 1.0 - exp(-8.0 * delta))
@@ -601,7 +694,7 @@ func tick_spells(delta: float) -> void:
 			p["trail"] = 0.055
 			_spawn_burst(node.global_position, sp["color"], 3, 1.5, 0.18, 0.24)
 
-		var out := node.global_position.y <= 0.15 or absf(node.global_position.x) >= 17.4 or absf(node.global_position.z) >= 17.4
+		var out := node.global_position.y <= 0.15 or absf(node.global_position.x) >= DungeonArena.PLAYABLE_LIMIT or absf(node.global_position.z) >= DungeonArena.PLAYABLE_LIMIT
 		var hit: EnemyUnit = null
 		for e in _enemies.get_alive():
 			if (p["hit_ids"] as Dictionary).has(e.enemy_id):
@@ -709,7 +802,7 @@ func tick_spells(delta: float) -> void:
 			node.queue_free()
 			_seeds.remove_at(i)
 
-	# 4. Sweeping Plasma Beams
+	# 4. Sweeping Plasma Beams (thick camera-facing dual ribbons)
 	for i in range(_beams.size() - 1, -1, -1):
 		var b: Dictionary = _beams[i]
 		b["age"] = float(b["age"]) + delta
@@ -718,17 +811,21 @@ func tick_spells(delta: float) -> void:
 		var origin: Vector3 = aim["origin"]
 		var dir: Vector3 = aim["dir"]
 		var sp: Dictionary = b["spell"]
-		var rng := float(sp.get("range", 32.0))
+		var rng := float(sp.get("range", 36.0))
 		var end_pt := origin + dir * rng
-		var mi: MeshInstance3D = b["node"]
-		var im := ImmediateMesh.new()
-		im.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-		for k in range(12):
-			var t := float(k) / 11.0
-			var pt := origin.lerp(end_pt, t) + Vector3(randf_range(-0.08, 0.08), randf_range(-0.08, 0.08), randf_range(-0.08, 0.08))
-			im.surface_add_vertex(pt)
-		im.surface_end()
-		mi.mesh = im
+		var is_fus := bool(sp.get("is_fusion", false))
+		var pts := PackedVector3Array()
+		for k in range(14):
+			var t := float(k) / 13.0
+			var jitter := 0.09 if is_fus else 0.055
+			var pt := origin.lerp(end_pt, t) + Vector3(randf_range(-jitter, jitter), randf_range(-jitter, jitter), randf_range(-jitter, jitter))
+			pts.append(pt)
+
+		var outer_mi: MeshInstance3D = b["outer_mi"]
+		var core_mi: MeshInstance3D = b["core_mi"]
+		var outer_hw := 0.34 if is_fus else 0.20
+		outer_mi.mesh = _build_ribbon_mesh(pts, outer_hw)
+		core_mi.mesh = _build_ribbon_mesh(pts, outer_hw * 0.42)
 		(b["end_glow"] as Sprite3D).global_position = end_pt
 
 		if float(b["tick"]) <= 0.0:
@@ -744,7 +841,7 @@ func tick_spells(delta: float) -> void:
 					_spawn_burst(closest, sp["secondary"], 6, 5.0, 0.2, 0.24)
 
 		if float(b["age"]) >= float(b["dur"]):
-			mi.queue_free()
+			(b["node"] as Node).queue_free()
 			_beams.remove_at(i)
 
 	# 5. Shockwave rings
@@ -765,8 +862,12 @@ func tick_spells(delta: float) -> void:
 	for i in range(_bolts.size() - 1, -1, -1):
 		var l: Dictionary = _bolts[i]
 		l["age"] = float(l["age"]) + delta
+		var alpha_v := maxf(0.0, 1.0 - float(l["age"]) / float(l["dur"]))
 		var mat: StandardMaterial3D = l["mat"]
-		mat.albedo_color.a = maxf(0.0, 1.0 - float(l["age"]) / float(l["dur"]))
+		mat.albedo_color.a = alpha_v * 0.92
+		if l.has("core_mat"):
+			var cmat: StandardMaterial3D = l["core_mat"]
+			cmat.albedo_color.a = alpha_v * 0.98
 		if float(l["age"]) >= float(l["dur"]):
 			(l["node"] as Node).queue_free()
 			_bolts.remove_at(i)

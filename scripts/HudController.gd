@@ -62,6 +62,7 @@ var _pending_left_panel: PanelContainer
 var _pending_right_lbl: Label
 var _pending_right_panel: PanelContainer
 var _seal_buttons: Array[Button] = []
+var _top_action_buttons: Array[Button] = []
 
 var _dmg_container: Control
 var _floating_nums: Array[Dictionary] = []
@@ -85,6 +86,14 @@ func set_camera(cam: Camera3D) -> void:
 	_camera = cam
 
 
+func set_gameplay_cursor_captured(captured: bool) -> void:
+	var mode := Control.MOUSE_FILTER_IGNORE if captured else Control.MOUSE_FILTER_STOP
+	for b in _top_action_buttons:
+		b.mouse_filter = mode
+	for b in _seal_buttons:
+		b.mouse_filter = mode
+
+
 func _make_style(bg: Color, border: Color, bw: int = 1, rad: int = 10, pad_h: int = 14, pad_v: int = 10) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
@@ -101,6 +110,7 @@ func _make_style(bg: Color, border: Color, bw: int = 1, rad: int = 10, pad_h: in
 func _make_gold_btn(text: String) -> Button:
 	var btn := Button.new()
 	btn.text = text
+	btn.focus_mode = Control.FOCUS_NONE
 	btn.add_theme_font_size_override("font_size", 16)
 	btn.add_theme_color_override("font_color", Color("#14110c"))
 	btn.add_theme_color_override("font_hover_color", Color("#0b0907"))
@@ -114,6 +124,7 @@ func _make_gold_btn(text: String) -> Button:
 func _make_mini_btn(text: String) -> Button:
 	var btn := Button.new()
 	btn.text = text
+	btn.focus_mode = Control.FOCUS_NONE
 	btn.add_theme_font_size_override("font_size", 12)
 	btn.add_theme_color_override("font_color", COL_IVORY)
 	btn.add_theme_stylebox_override("normal", _make_style(Color(0.95, 0.93, 0.9, 0.08), COL_BORDER, 1, 6, 10, 5))
@@ -302,9 +313,11 @@ func _build_hud() -> void:
 	var g_btn := _make_mini_btn("[TAB / K] Kitap")
 	g_btn.pressed.connect(func(): grimoire_clicked.emit())
 	act_row.add_child(g_btn)
+	_top_action_buttons.append(g_btn)
 	var p_btn := _make_mini_btn("[ESC / P] Duraklat")
 	p_btn.pressed.connect(func(): pause_clicked.emit())
 	act_row.add_child(p_btn)
+	_top_action_buttons.append(p_btn)
 
 	# Combo Announcement Banner
 	_banner_panel = PanelContainer.new()
@@ -472,6 +485,7 @@ func _build_hud() -> void:
 		var sid: int = int(s["id"])
 		var btn := Button.new()
 		btn.text = "%d  %s  %s" % [sid + 1, s["symbol"], s["name"]]
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.custom_minimum_size = Vector2(110, 38)
 		btn.add_theme_font_size_override("font_size", 12)
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -818,6 +832,7 @@ func show_upgrades(choices: Array[Dictionary]) -> void:
 	for u in choices:
 		var uid: String = u["id"]
 		var btn := Button.new()
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(220, 150)
 		btn.text = "%s\n\n%s\n\n%s" % [u["tag"], u["name"], u["desc"]]

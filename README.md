@@ -35,3 +35,20 @@ Bu projede kullanılan tüm eller, düşmanlar ve zindan yapıları hazır `.glb
 - **Rigged 25 Kemikli Eller:** `@webxr-input-profiles/assets` (MIT)
 - **Animasyonlu İskelet Düşmanlar:** KayKit Character Pack: Skeletons 1.0 (CC0)
 - **Zindan Arenası Modelleri:** KayKit Dungeon Remastered 1.0 (CC0)
+
+## v0.2.0 Yenilikleri
+- **Kamera & Karakter Fiziği Düzeltmesi:** Menü yörünge kamerası oyuncu kamerasından tamamen ayrıldı (`MenuCamera3D`); fare çevrildiğinde kameranın dev daire çizip duvarlardan geçmesi çözüldü. `_head_pivot` yürüyüş salınımı, zıplama/iniş eğilmesi, yana adım yatması ve atılma (Dash) FOV tepkisi eklendi.
+- **Fizik Katmanları:** Arena (`1`), Oyuncu (`2`) ve Düşman (`4`) çarpışma katmanları ayrıldı; düşmanların oyuncuyu sertçe itmesi önlendi.
+- **Yenilenen El & Parmak Animasyonları:** Başparmak kıvrım ekseni düzeltildi, 2. mührün 0ms'de kaybolması yerine **İkili Mühür Tutuş + Rezonans Kavuşma (`0.54s`)** koreografisi, aktif büyü tutma avuç beşiği (`cradle`), `[Q]/[E]` tekli ve `[F]` çift elli patlama pozları, dönen mühür rün halkası ve hareket/dash el tepkileri eklendi.
+- **96m × 96m Büyük Çok Bölgeli Zindan Arenası:** `MultiMeshInstance3D` ile tek çizim çağrısında 576 zemin taşı, kemerli/pencereli duvarlar, sütunlu koridorlar, 16 meşale ve 12 uzak doğuş noktası.
+- **Kalın 3B Şerit Işınlar & Nişangâh Yakınsaması:** `PRIMITIVE_TRIANGLE_STRIP` çift katmanlı yıldırım/plazma şeritleri ve 65m raycast nişangâh yakınsaması.
+
+## Google Colab GPU 3B Model & Animasyon Fabrikası (Yol 1)
+Yeni özel düşmanlar, eldiven/el modelleri veya zindan eşyalarını GPU'da üretip doğrudan oyuna aktarmak için:
+1. `tools/colab/Kadim_Muhurler_3D_GPU_Factory.ipynb` defterini Google Colab'da aç (`T4 GPU` seç).
+2. Hücreleri çalıştırarak `Hunyuan3D-2mini` + **Headless Blender 4.2** ile Godot uyumlu, iskelet/animasyon bağlı `.glb` dosyalarını Google Drive'daki `KadimMuhurler-3D-Factory/exports/` klasörüne üret.
+3. Yeni modelleri projeye çekmek için:
+   ```bash
+   python tools/sync_drive_models.py --local-drive-dir "G:/My Drive/KadimMuhurler-3D-Factory/exports" --import-godot
+   ```
+   (veya bulutta `python tools/sync_drive_models.py --use-gdrive-cli --import-godot`).
