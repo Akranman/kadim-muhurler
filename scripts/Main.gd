@@ -9,6 +9,10 @@ var spells: SpellSystem
 var hands: HandsViewModel
 var hud: HudController
 var _vm_container: SubViewportContainer
+var _vm_vp: SubViewport
+
+const QUALITY_ORDER := ["low", "medium", "high", "ultra"]
+var _quality_idx := 1 # Default: medium ("Dengeli")
 
 var state := "menu" # menu | playing | paused | upgrade | grimoire | gameover
 var score := 0
@@ -65,18 +69,18 @@ func _ready() -> void:
 	vm_canvas.add_child(_vm_container)
 	add_child(vm_canvas)
 
-	var vm_vp := SubViewport.new()
-	vm_vp.transparent_bg = true
-	vm_vp.own_world_3d = true
-	vm_vp.msaa_3d = Viewport.MSAA_4X
-	vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	vm_vp.handle_input_locally = false
-	vm_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_vm_container.add_child(vm_vp)
+	_vm_vp = SubViewport.new()
+	_vm_vp.transparent_bg = true
+	_vm_vp.own_world_3d = true
+	_vm_vp.msaa_3d = Viewport.MSAA_DISABLED
+	_vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	_vm_vp.handle_input_locally = false
+	_vm_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vm_container.add_child(_vm_vp)
 
 	hands = HandsViewModel.new()
 	hands.name = "HandsViewModel"
-	vm_vp.add_child(hands)
+	_vm_vp.add_child(hands)
 
 	spells = SpellSystem.new()
 	spells.name = "SpellSystem"
@@ -127,6 +131,8 @@ func _ready() -> void:
 			spells.select_seal(id)
 	)
 	hud.upgrade_picked.connect(_on_upgrade_picked)
+	hud.quality_cycle_requested.connect(_cycle_quality)
+	_apply_quality("medium")
 
 
 func _default_stats() -> Dictionary:
@@ -144,10 +150,26 @@ func _default_stats() -> Dictionary:
 	}
 
 
+func _apply_quality(preset: String) -> void:
+	var label := arena.apply_quality_preset(preset, get_viewport(), _vm_vp)
+	hud.set_quality_label(label)
+	if state == "playing":
+		hud.show_banner("GRAFİK AYARI", label, "F3 ile Performans / Dengeli / Yüksek / Ultra arasında geçiş yap", Color("#7dd3fc"))
+
+
+func _cycle_quality() -> void:
+	_quality_idx = (_quality_idx + 1) % QUALITY_ORDER.size()
+	_apply_quality(QUALITY_ORDER[_quality_idx])
+
+
 func _input(event: InputEvent) -> void:
-	# Always handle Tab/K and Escape/P reliably across playing, paused, and grimoire states
+	# Always handle F3, Tab/K, and Escape/P reliably across states
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_TAB or event.physical_keycode == KEY_K:
+		if event.physical_keycode == KEY_F3:
+			get_viewport().set_input_as_handled()
+			_cycle_quality()
+			return
+		elif event.physical_keycode == KEY_TAB or event.physical_keycode == KEY_K:
 			if state in ["playing", "paused", "grimoire"]:
 				get_viewport().set_input_as_handled()
 				toggle_grimoire()

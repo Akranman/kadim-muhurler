@@ -43,8 +43,15 @@ var spawn_points: Array[Vector3] = [
 ]
 
 var sanctum_crystals: Array[Node3D] = []
+var current_quality := "medium"
 var _crystal_base_y: Array[float] = []
 var _crystal_rings: Array[Node3D] = []
+var _crystal_embers: Array[GPUParticles3D] = []
+var _godray_spots: Array[SpotLight3D] = []
+var _world_env: WorldEnvironment
+var _moon_light: DirectionalLight3D
+var _starlight_motes: GPUParticles3D
+var _stone_mat_cache: Dictionary = {}
 var _torch_lights: Array[Dictionary] = []
 var _time := 0.0
 var _glow_tex: GradientTexture2D
@@ -130,6 +137,10 @@ func _extract_glb_mesh_and_tex(scene: PackedScene) -> Dictionary:
 
 
 func _make_stone_material(tex: Texture2D, is_floor: bool, has_gold_trim: bool, band_min: float = 3.25, band_max: float = 3.78, tint: Color = Color(0.34, 0.40, 0.56)) -> ShaderMaterial:
+	var tex_id := str(tex.get_instance_id()) if tex != null else "none"
+	var cache_key := "%s_%d_%d_%.2f_%.2f_%s" % [tex_id, 1 if is_floor else 0, 1 if has_gold_trim else 0, band_min, band_max, tint.to_html(false)]
+	if _stone_mat_cache.has(cache_key):
+		return _stone_mat_cache[cache_key] as ShaderMaterial
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER_STONE
 	if tex != null:
@@ -139,6 +150,7 @@ func _make_stone_material(tex: Texture2D, is_floor: bool, has_gold_trim: bool, b
 	mat.set_shader_parameter("gold_band_min_y", band_min)
 	mat.set_shader_parameter("gold_band_max_y", band_max)
 	mat.set_shader_parameter("stone_tint", tint)
+	_stone_mat_cache[cache_key] = mat
 	return mat
 
 
@@ -202,7 +214,7 @@ func _build_environment_and_lights() -> void:
 	env.adjustment_saturation = 1.14
 	env.adjustment_brightness = 0.98
 
-	# Full Forward+ GPU Ultra Post-Processing & Global Illumination
+	# Balanced Forward+ GPU Defaults (60-144 FPS); High/Ultra presets unlock SSAO/SSR/4-split MSAA via [F3]
 	env.glow_enabled = true
 	env.glow_intensity = 0.42
 	env.glow_strength = 0.92
@@ -210,44 +222,41 @@ func _build_environment_and_lights() -> void:
 	env.glow_hdr_threshold = 1.18
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 
-	env.ssao_enabled = true
-	env.ssao_radius = 1.8
-	env.ssao_intensity = 2.2
-	env.ssil_enabled = true
-	env.ssil_radius = 5.0
-	env.ssil_intensity = 1.15
-	env.ssr_enabled = true
-	env.ssr_max_steps = 64
+	env.ssao_enabled = false
+	env.ssao_radius = 1.6
+	env.ssao_intensity = 1.8
+	env.ssil_enabled = false
+	env.ssr_enabled = false
+	env.ssr_max_steps = 32
 	env.ssr_fade_in = 0.15
 	env.ssr_fade_out = 2.0
-
-	env.sdfgi_enabled = true
-	env.sdfgi_use_occlusion = true
-	env.sdfgi_cascades = 4
-	env.sdfgi_min_cell_size = 0.35
-	env.sdfgi_bounce_feedback = 0.60
+	env.sdfgi_enabled = false
 
 	env.volumetric_fog_enabled = true
 	env.volumetric_fog_density = 0.0062
 	env.volumetric_fog_albedo = Color("#26355c")
-	env.volumetric_fog_gi_inject = 1.15
+	env.volumetric_fog_gi_inject = 0.0
 	env.volumetric_fog_anisotropy = 0.62
-	env.volumetric_fog_length = 96.0
+	env.volumetric_fog_length = 64.0
+	env.volumetric_fog_temporal_reprojection_enabled = true
+	env.fog_enabled = false
+	env.fog_light_color = Color("#18223d")
+	env.fog_density = 0.008
 
-	var world_env := WorldEnvironment.new()
-	world_env.name = "SanctuaryWorldEnv"
-	world_env.environment = env
-	add_child(world_env)
+	_world_env = WorldEnvironment.new()
+	_world_env.name = "SanctuaryWorldEnv"
+	_world_env.environment = env
+	add_child(_world_env)
 
-	# Cool midnight moonlight with 4-split high-res PCF shadows
-	var moon := DirectionalLight3D.new()
-	moon.light_color = Color("#8fb2ff")
-	moon.light_energy = 0.92
-	moon.shadow_enabled = true
-	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	moon.directional_shadow_max_distance = 110.0
-	moon.rotation_degrees = Vector3(-48.0, 28.0, 0.0)
-	add_child(moon)
+	# Single shadow-casting directional moon light (2 splits, 64m range)
+	_moon_light = DirectionalLight3D.new()
+	_moon_light.light_color = Color("#8fb2ff")
+	_moon_light.light_energy = 0.92
+	_moon_light.shadow_enabled = true
+	_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_moon_light.directional_shadow_max_distance = 64.0
+	_moon_light.rotation_degrees = Vector3(-48.0, 28.0, 0.0)
+	add_child(_moon_light)
 
 	var warm_fill := DirectionalLight3D.new()
 	warm_fill.light_color = Color("#e8a458")
@@ -255,24 +264,23 @@ func _build_environment_and_lights() -> void:
 	warm_fill.rotation_degrees = Vector3(-22.0, -148.0, 0.0)
 	add_child(warm_fill)
 
-	# 4 diagonal volumetric god-ray spotlights streaming over the sanctuary
+	# 2 angled volumetric god-ray spotlights with shadows disabled (dramatic rays at 0 shadow cost)
 	var godray_defs := [
 		[Vector3(-18.0, 26.0, -24.0), Vector3(0.0, 0.5, -2.0)],
 		[Vector3(18.0, 26.0, -24.0), Vector3(0.0, 0.5, 4.0)],
-		[Vector3(-22.0, 25.0, 12.0), Vector3(-2.0, 0.5, -14.0)],
-		[Vector3(22.0, 25.0, 12.0), Vector3(2.0, 0.5, -14.0)],
 	]
 	for gd in godray_defs:
 		var spot := SpotLight3D.new()
 		spot.light_color = Color("#9cc0ff")
-		spot.light_energy = 4.6
-		spot.light_volumetric_fog_energy = 7.5
+		spot.light_energy = 3.8
+		spot.light_volumetric_fog_energy = 8.5
 		spot.spot_range = 52.0
-		spot.spot_angle = 26.0
+		spot.spot_angle = 28.0
 		spot.spot_attenuation = 1.15
-		spot.shadow_enabled = true
+		spot.shadow_enabled = false
 		spot.look_at_from_position(gd[0], gd[1], Vector3.UP)
 		add_child(spot)
+		_godray_spots.append(spot)
 
 
 func _chunk_append(store: Dictionary, key: String, tf: Transform3D) -> void:
@@ -326,6 +334,7 @@ func _place_torch(pos: Vector3, rot_y: float = 0.0, energy: float = 1.6, omni_ra
 	var torch := TORCH_PIECE.instantiate() as Node3D
 	torch.position = pos
 	torch.rotation.y = rot_y
+	_disable_shadows_recursive(torch)
 	add_child(torch)
 
 	var light := OmniLight3D.new()
@@ -483,6 +492,7 @@ func _spawn_sanctum_crystal_pedestal(pos: Vector3) -> void:
 
 	var candles := CANDLE_TRIPLE.instantiate() as Node3D
 	candles.position = Vector3(pos.x + 0.55, 0.0, pos.z + 0.4)
+	_disable_shadows_recursive(candles)
 	add_child(candles)
 
 	# Genuine Kenney CC0 crystal_sanctum.glb hovering above pedestal
@@ -511,14 +521,14 @@ func _spawn_sanctum_crystal_pedestal(pos: Vector3) -> void:
 	crystal_holder.add_child(ring_b)
 	_crystal_rings.append(ring_b)
 
-	# Shadow-casting amber point light illuminating floor transmutation circle & SSR
+	# Shadowless amber point light (saves 24 cubemap shadow passes per frame across 4 crystals)
 	var clight := OmniLight3D.new()
 	clight.light_color = Color("#ff9d3b")
 	clight.light_energy = 2.4
 	clight.omni_range = 24.0
 	clight.omni_attenuation = 1.25
-	clight.shadow_enabled = true
-	clight.light_volumetric_fog_energy = 3.2
+	clight.shadow_enabled = false
+	clight.light_volumetric_fog_energy = 2.6
 	clight.position = Vector3(pos.x, base_y + 1.0, pos.z)
 	add_child(clight)
 	_torch_lights.append({
@@ -529,7 +539,7 @@ func _spawn_sanctum_crystal_pedestal(pos: Vector3) -> void:
 
 	# GPU-driven golden ember fountain around crystal
 	var embers := GPUParticles3D.new()
-	embers.amount = 120
+	embers.amount = 36
 	embers.lifetime = 2.1
 	embers.position = Vector3(pos.x, base_y + 0.4, pos.z)
 	embers.visibility_aabb = AABB(Vector3(-4, -2, -4), Vector3(8, 8, 8))
@@ -559,6 +569,7 @@ func _spawn_sanctum_crystal_pedestal(pos: Vector3) -> void:
 	q.material = emat
 	embers.draw_pass_1 = q
 	add_child(embers)
+	_crystal_embers.append(embers)
 
 
 func _build_colonnades_and_sanctum() -> void:
@@ -646,6 +657,7 @@ func _build_tactical_clusters() -> void:
 		crate.position = Vector3(cl.x, 0.0, cl.y)
 		crate.rotation.y = rot
 		_style_glb_as_stone(crate, false, false, 99.0, 100.0, Color(0.28, 0.30, 0.42))
+		_disable_shadows_recursive(crate)
 		add_child(crate)
 		_add_box_collider(Vector3(cl.x, 1.1, cl.y), Vector3(2.1, 2.2, 2.1), rot)
 
@@ -654,8 +666,16 @@ func _build_tactical_clusters() -> void:
 		barrel.position = Vector3(cl.x + off.x, 0.0, cl.y + off.y)
 		barrel.rotation.y = float(i) * 1.1
 		_style_glb_as_stone(barrel, false, false, 99.0, 100.0, Color(0.26, 0.28, 0.40))
+		_disable_shadows_recursive(barrel)
 		add_child(barrel)
 		_add_cylinder_collider(Vector3(cl.x + off.x, 1.0, cl.y + off.y), 0.75, 2.0)
+
+
+func _disable_shadows_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_disable_shadows_recursive(child)
 
 
 func _build_physics_colliders() -> void:
@@ -716,14 +736,14 @@ func _add_box_collider(pos: Vector3, size: Vector3, rot_y: float = 0.0) -> void:
 
 
 func _build_starlight_motes() -> void:
-	# 1,200 GPU-computed drifting starlight dust motes filling the 96m sanctuary
-	var particles := GPUParticles3D.new()
-	particles.name = "StarlightMotesGPU"
-	particles.amount = 1200
-	particles.lifetime = 8.0
-	particles.preprocess = 4.0
-	particles.position = Vector3(0.0, 8.0, 0.0)
-	particles.visibility_aabb = AABB(Vector3(-48.0, -9.0, -48.0), Vector3(96.0, 26.0, 96.0))
+	# 320 GPU-computed drifting starlight dust motes filling the 96m sanctuary
+	_starlight_motes = GPUParticles3D.new()
+	_starlight_motes.name = "StarlightMotesGPU"
+	_starlight_motes.amount = 320
+	_starlight_motes.lifetime = 8.0
+	_starlight_motes.preprocess = 4.0
+	_starlight_motes.position = Vector3(0.0, 8.0, 0.0)
+	_starlight_motes.visibility_aabb = AABB(Vector3(-48.0, -9.0, -48.0), Vector3(96.0, 26.0, 96.0))
 
 	var pmat := ParticleProcessMaterial.new()
 	pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
@@ -739,7 +759,7 @@ func _build_starlight_motes() -> void:
 	pmat.scale_min = 0.45
 	pmat.scale_max = 1.45
 	pmat.color = Color(0.76, 0.88, 1.0, 0.85)
-	particles.process_material = pmat
+	_starlight_motes.process_material = pmat
 
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -753,5 +773,93 @@ func _build_starlight_motes() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.18, 0.18)
 	quad.material = mat
-	particles.draw_pass_1 = quad
-	add_child(particles)
+	_starlight_motes.draw_pass_1 = quad
+	add_child(_starlight_motes)
+
+
+func apply_quality_preset(preset: String, main_vp: Viewport = null, vm_vp: SubViewport = null) -> String:
+	current_quality = preset
+	if _world_env == null or _world_env.environment == null:
+		return "Dengeli"
+	var env := _world_env.environment
+	var mote_ratio := 1.0
+	var ember_ratio := 1.0
+	var label := "Dengeli"
+
+	match preset:
+		"low":
+			label = "Performans"
+			env.glow_enabled = false
+			env.volumetric_fog_enabled = false
+			env.fog_enabled = true
+			env.fog_density = 0.008
+			env.fog_light_color = Color("#18223d")
+			env.ssao_enabled = false
+			env.ssr_enabled = false
+			env.ssil_enabled = false
+			env.sdfgi_enabled = false
+			if _moon_light != null:
+				_moon_light.shadow_enabled = false
+			mote_ratio = 0.30
+			ember_ratio = 0.25
+			if main_vp != null:
+				main_vp.msaa_3d = Viewport.MSAA_DISABLED
+			if vm_vp != null:
+				vm_vp.msaa_3d = Viewport.MSAA_DISABLED
+		"high":
+			label = "Yüksek"
+			env.glow_enabled = true
+			env.volumetric_fog_enabled = true
+			env.fog_enabled = false
+			env.ssao_enabled = true
+			env.ssr_enabled = false
+			env.ssil_enabled = false
+			env.sdfgi_enabled = false
+			if _moon_light != null:
+				_moon_light.shadow_enabled = true
+				_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			if main_vp != null:
+				main_vp.msaa_3d = Viewport.MSAA_2X
+			if vm_vp != null:
+				vm_vp.msaa_3d = Viewport.MSAA_DISABLED
+		"ultra":
+			label = "Ultra"
+			env.glow_enabled = true
+			env.volumetric_fog_enabled = true
+			env.fog_enabled = false
+			env.ssao_enabled = true
+			env.ssr_enabled = true
+			env.ssr_max_steps = 32
+			env.ssil_enabled = false
+			env.sdfgi_enabled = false
+			if _moon_light != null:
+				_moon_light.shadow_enabled = true
+				_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			if main_vp != null:
+				main_vp.msaa_3d = Viewport.MSAA_4X
+			if vm_vp != null:
+				vm_vp.msaa_3d = Viewport.MSAA_2X
+		_:
+			current_quality = "medium"
+			label = "Dengeli"
+			env.glow_enabled = true
+			env.volumetric_fog_enabled = true
+			env.fog_enabled = false
+			env.ssao_enabled = false
+			env.ssr_enabled = false
+			env.ssil_enabled = false
+			env.sdfgi_enabled = false
+			if _moon_light != null:
+				_moon_light.shadow_enabled = true
+				_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			if main_vp != null:
+				main_vp.msaa_3d = Viewport.MSAA_DISABLED
+			if vm_vp != null:
+				vm_vp.msaa_3d = Viewport.MSAA_DISABLED
+
+	if _starlight_motes != null:
+		_starlight_motes.amount_ratio = mote_ratio
+	for em in _crystal_embers:
+		if is_instance_valid(em):
+			em.amount_ratio = ember_ratio
+	return label

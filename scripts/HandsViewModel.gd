@@ -213,11 +213,7 @@ func _setup_lighting() -> void:
 	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.0
-	env.glow_enabled = true
-	env.glow_intensity = 0.34
-	env.glow_strength = 0.82
-	env.glow_hdr_threshold = 1.45
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_enabled = false
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -466,10 +462,10 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	palm_light.position = orb_group.position
 	anchor.add_child(palm_light)
 
-	# Upgraded 64-particle GPU orbiting sparks
+	# 24-particle GPU orbiting sparks per hand
 	var sparks := GPUParticles3D.new()
 	sparks.name = "PalmSparksGPU"
-	sparks.amount = 64
+	sparks.amount = 24
 	sparks.lifetime = 0.65
 	sparks.emitting = false
 	sparks.visibility_aabb = AABB(Vector3(-0.3, -0.3, -0.3), Vector3(0.6, 0.6, 0.6))

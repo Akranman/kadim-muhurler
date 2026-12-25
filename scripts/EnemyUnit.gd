@@ -100,7 +100,16 @@ const CLASS_ACCENTS := {
 	"mage": Color("#d946ef"),
 }
 
+static var _shared_outline_mat: ShaderMaterial = null
+var _last_flash_val := -1.0
+var _last_burn_val := -1.0
+
 func _collect_visuals(node: Node) -> void:
+	if _shared_outline_mat == null:
+		_shared_outline_mat = ShaderMaterial.new()
+		_shared_outline_mat.shader = SHADER_OUTLINE
+		_shared_outline_mat.set_shader_parameter("outline_width", 0.022)
+		_shared_outline_mat.set_shader_parameter("outline_color", Color(0.02, 0.025, 0.055, 1.0))
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		mi.extra_cull_margin = 1.0
@@ -116,11 +125,7 @@ func _collect_visuals(node: Node) -> void:
 		smat.set_shader_parameter("accent_color", CLASS_ACCENTS.get(enemy_type, Color("#38bdf8")))
 		smat.set_shader_parameter("hit_flash", 0.0)
 		smat.set_shader_parameter("burn_amount", 0.0)
-		var out_mat := ShaderMaterial.new()
-		out_mat.shader = SHADER_OUTLINE
-		out_mat.set_shader_parameter("outline_width", 0.022)
-		out_mat.set_shader_parameter("outline_color", Color(0.02, 0.025, 0.055, 1.0))
-		smat.next_pass = out_mat
+		smat.next_pass = _shared_outline_mat
 		mi.material_override = smat
 		_materials.append(smat)
 	for child in node.get_children():
@@ -213,20 +218,21 @@ func tick_ai(delta: float, player: PlayerController) -> bool:
 			global_position.y -= delta * 1.4
 		return _death_timer > 0.0
 
-	# Shader hit flash / burn magma overlay
+	# Shader hit flash / burn magma overlay (cached to avoid redundant uniform uploads)
+	var target_flash := 0.0
+	var target_burn := 0.0
 	if flash_timer > 0.0:
 		flash_timer -= delta
-		for m in _materials:
-			m.set_shader_parameter("hit_flash", 1.0)
-			m.set_shader_parameter("burn_amount", 0.0)
+		target_flash = 1.0
 	elif burn_timer > 0.0:
+		target_burn = 0.85
+
+	if target_flash != _last_flash_val or target_burn != _last_burn_val:
+		_last_flash_val = target_flash
+		_last_burn_val = target_burn
 		for m in _materials:
-			m.set_shader_parameter("hit_flash", 0.0)
-			m.set_shader_parameter("burn_amount", 0.85)
-	else:
-		for m in _materials:
-			m.set_shader_parameter("hit_flash", 0.0)
-			m.set_shader_parameter("burn_amount", 0.0)
+			m.set_shader_parameter("hit_flash", target_flash)
+			m.set_shader_parameter("burn_amount", target_burn)
 
 	if burn_timer > 0.0:
 		burn_timer -= delta

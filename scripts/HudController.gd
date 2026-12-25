@@ -8,6 +8,7 @@ signal grimoire_clicked()
 signal pause_clicked()
 signal upgrade_picked(upgrade_id: String)
 signal seal_chip_clicked(seal_id: int)
+signal quality_cycle_requested()
 
 const COL_BG := Color(0.045, 0.06, 0.11, 0.86)
 const COL_BG_SOLID := Color("#0b1020")
@@ -38,6 +39,9 @@ var _wave_label: Label
 var _enemies_label: Label
 var _timer_label: Label
 var _score_label: Label
+var _fps_label: Label
+var _start_quality_btn: Button
+var _pause_quality_btn: Button
 
 var _crosshair_lines: Array[ColorRect] = []
 var _hitmarker_rect: ColorRect
@@ -69,6 +73,7 @@ var _floating_nums: Array[Dictionary] = []
 var _banner_timer := 0.0
 var _hitmarker_timer := 0.0
 var _damage_flash_a := 0.0
+var _fps_timer := 0.0
 
 
 func _ready() -> void:
@@ -297,9 +302,16 @@ func _build_hud() -> void:
 	svbox.add_theme_constant_override("separation", 6)
 	score_panel.add_child(svbox)
 	var srow := HBoxContainer.new()
+	srow.add_theme_constant_override("separation", 10)
 	svbox.add_child(srow)
+	_fps_label = Label.new()
+	_fps_label.text = "-- FPS"
+	_fps_label.add_theme_font_size_override("font_size", 11)
+	_fps_label.add_theme_color_override("font_color", Color("#7dd3fc"))
+	srow.add_child(_fps_label)
 	var sc_cap := Label.new()
 	sc_cap.text = "SKOR"
+	sc_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sc_cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc_cap.add_theme_font_size_override("font_size", 11)
 	sc_cap.add_theme_color_override("font_color", COL_MUTED)
@@ -584,6 +596,10 @@ func _build_start_overlay() -> void:
 		bv.add_child(dl)
 		grid.add_child(box)
 
+	_start_quality_btn = _make_mini_btn("Grafik: Dengeli [F3]")
+	_start_quality_btn.pressed.connect(func(): quality_cycle_requested.emit())
+	v.add_child(_start_quality_btn)
+
 	var start_btn := _make_gold_btn("OYUNA BAŞLA")
 	start_btn.pressed.connect(func(): start_clicked.emit())
 	v.add_child(start_btn)
@@ -692,6 +708,9 @@ func _build_pause_overlay() -> void:
 	var res := _make_gold_btn("DEVAM ET")
 	res.pressed.connect(func(): resume_clicked.emit())
 	v.add_child(res)
+	_pause_quality_btn = _make_mini_btn("Grafik: Dengeli [F3]")
+	_pause_quality_btn.pressed.connect(func(): quality_cycle_requested.emit())
+	v.add_child(_pause_quality_btn)
 	var rst := _make_mini_btn("YENİDEN BAŞLA")
 	rst.pressed.connect(func(): restart_clicked.emit())
 	v.add_child(rst)
@@ -981,7 +1000,23 @@ func spawn_damage_number(world_pos: Vector3, value: int, is_crit: bool, color: C
 	})
 
 
+func set_quality_label(label: String) -> void:
+	var txt := "Grafik: %s [F3]" % label
+	if _start_quality_btn != null:
+		_start_quality_btn.text = txt
+	if _pause_quality_btn != null:
+		_pause_quality_btn.text = txt
+
+
 func _process(delta: float) -> void:
+	_fps_timer += delta
+	if _fps_timer >= 0.25:
+		_fps_timer = 0.0
+		if _fps_label != null:
+			var fps := Engine.get_frames_per_second()
+			_fps_label.text = "%d FPS" % fps
+			_fps_label.add_theme_color_override("font_color", Color("#4ade80") if fps >= 55 else (Color("#facc15") if fps >= 30 else Color("#f87171")))
+
 	if _banner_timer > 0.0:
 		_banner_timer -= delta
 		if _banner_timer <= 0.0:

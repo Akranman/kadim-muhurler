@@ -25,6 +25,12 @@ El işaretleriyle 4 kadim mührü kombine edip temel büyüler oluşturduğunuz 
 | `Tab` / `K` | Mühür Kitabı (Keşfedilen büyüler ve tarifler) |
 | `Esc` / `P` | Duraklat |
 
+## v0.3.1 Performans & FPS Optimizasyonu
+- **Gölge & Işık Optimizasyonu:** `32` gölge geçişi (4 kristal × 6 küp yüzey + 4 spot + 4 ay split) → **`2` gölge geçişine** indirildi (`SHADOW_PARALLEL_2_SPLITS`, `64m`, gölgesiz hacimsel tanrı ışınları ve kristaller).
+- **Varsayılan `Dengeli` Profil (`Forward+`):** Ağır `SDFGI`, `SSIL`, `SSR`, `SSAO` ve `TAA` / `4× MSAA` varsayılandan çıkarıldı; hacimsel sis `64×64` temporal reprojection'a alındı, `HandsViewModel` üzerindeki çift tam-ekran HDR Bloom kaldırıldı.
+- **Shader & Parçacık Hızlandırma:** Eldivenlerdeki `54` döngülü 3B Voronoi yerine kesintisiz **`9` döngülü silindirik 2B Voronoi**, zemin dönüşüm çemberinde `r < 15.6m` erken çıkışı (~%85 piksel tasarrufu), alevlerde 2 oktav FBM, önbelleklenen taş/dış hat materyalleri ve dengelenmiş GPU parçacık sayıları (`320` yıldız tozu, `36` kristal kıvılcım, `24` avuç kıvılcım).
+- **Canlı Grafik Ayarı (`[F3]` / Menü) ve FPS Sayacı:** Sağ üstte canlı FPS göstergesi ve oyun içi **`F3`** tuşu / menü butonlarıyla anında **`Performans / Dengeli / Yüksek / Ultra`** geçişi.
+
 ## v0.3.0 Yenilikleri — Astral Obsidian & GPU Ultra
 - **Obsidyen & Altın Bileklikli Büyücü Eldivenleri (`shaders/obsidian_gauntlet.gdshader`):** 25 kemikli WebXR elleri; kalınlığı yükseltilmiş fırçalanmış altın bilek manşeti, Voronoi lav çatlakları, önkol enerji kanalları, çizgi roman mürekkep dış hattı (`ink_outline.gdshader`) ve **`GPUParticles3D` stilize el alevleri** (`hand_flame.gdshader`) ile tamamen yenilendi. Seçilen mühre göre lav/enerji rengi dinamik olarak değişir.
 - **Astral Tapınak & Devasa Zemin Dönüşüm Çemberi (`shaders/astral_sanctuary_stone.gdshader`):** 96m × 96m arena, `ss.png` stilinden esinlenilerek gece laciverti-arduaz taşlara ve altın mimari şeritlere büründürüldü. Merkezde parlayan altıgen yıldızlı transmutasyon çemberi, kuzey/güney ekseninde 12 kollu ışıklı gül pencere mandalası (`mandala_window.gdshader`), mavi sancaklar ve **4 adet yüzen kehribar tapınak kristali** (`crystal_sanctum.glb`, `sanctum_crystal.gdshader`, ikiz beyaz yörünge halkaları + gölge atan kehribar ışık + 120 GPU kıvılcım) eklendi.
