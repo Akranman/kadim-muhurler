@@ -1,11 +1,11 @@
-# Kadim Mühürler (Godot 4.3 — Astral Obsidian & GPU Ultra Edition)
+# Kadim Mühürler (Godot 4.3 — Ultra FPS & Astral Obsidian Edition)
 
-El işaretleriyle 4 kadim mührü kombine edip temel büyüler oluşturduğunuz ve iki eldeki temel büyüleri birleştirip (**Süpernova**, **Fırtına Duvarı**, **Kara Fırtına** vb.) düşman dalgalarına karşı savaştığınız **Godot 4.3 (`Forward+` Vulkan)** tabanlı birinci şahıs roguelike oyunu.
+El işaretleriyle 4 kadim mührü kombine edip temel büyüler oluşturduğunuz ve iki eldeki temel büyüleri birleştirip (**Süpernova**, **Fırtına Duvarı**, **Kara Fırtına** vb.) düşman dalgalarına karşı savaştığınız **Godot 4.3 (`GL Compatibility` / OpenGL 3.3)** tabanlı birinci şahıs roguelike oyunu.
 
 ## Hemen Oyna (Windows `.exe` — Kurulumsuz)
 1. Bu deponun sağındaki **Releases** bölümünden `KadimMuhurler-Windows-x64.zip` dosyasını indir.
 2. Arşivi bir klasöre çıkar (`.exe` ve `.pck` dosyaları aynı klasörde kalmalı).
-3. `KadimMuhurler.exe` dosyasını çalıştır (`Forward+` Vulkan GPU Ultra etkin).
+3. `KadimMuhurler.exe` dosyasını çalıştır (**`GL Compatibility`** motoru ile eski/entegre ekran kartlarında bile akıcı çalışır; daha fazla FPS için **`F3`** ile **`Ultra Performans`** moduna geç).
 
 ## Godot 4.3 ile Projeyi Aç ve Düzenle
 1. [Godot 4.3](https://godotengine.org/download/) sürümünü indir.
@@ -22,8 +22,17 @@ El işaretleriyle 4 kadim mührü kombine edip temel büyüler oluşturduğunuz 
 | `E` | Sağ elde tutulan temel büyüyü ateşler |
 | `F` | **İki Eli Birleştir & Ateşle** (Kombine Büyü) |
 | `WASD` · `Space` · `Shift` | Hareket · Zıpla · Atılma (Dash) |
+| `F3` | Grafik Kalitesi Değiştir (`Ultra Performans / Dengeli / Yüksek / Ultra`) |
 | `Tab` / `K` | Mühür Kitabı (Keşfedilen büyüler ve tarifler) |
 | `Esc` / `P` | Duraklat |
+
+## v0.4.0 Aşırı FPS Optimizasyonu (Ultra FPS Edition)
+- **`GL Compatibility` (OpenGL 3.3) Render Hattına Geçiş:** `Forward+` Vulkan + 3B hacimsel sis froxel hesaplamaları kaldırıldı; hem tümleşik GPU'larda hem düşük donanımlarda büyük hız artışı sağlandı. `SkyShaderGLES3` uyumluluğu için yıldız katmanına `TIME` parametresi taşındı.
+- **Işık & Gölge Çöküşünü Bitirme (`20 → 5` Işık):** Sahnede yalnızca `1` gölge atan `DirectionalLight3D` (`SHADOW_ORTHOGONAL`, `45m`) + `4` gölgesiz kristal `OmniLight3D` bırakıldı. `4` ağır `SpotLight3D` yerine unshaded **`godray_shaft.gdshader`** `QuadMesh` ışık hüzmeleri, `12` meşale ışığı yerine parıltı `Sprite3D`'leri kullanıldı; el görünümünde `3 → 1` yönlü ışık + `0` avuç içi ışığı ve normal mermilerde ışıksız (`is_fus` füzyon hariç) tasarım.
+- **`4×` Daha Az Zemin, `2×` Daha Az Duvar & `MultiMeshInstance3D` Batching:** Arena `12×12` zemin (`8m`) ve kenar başına `12` duvar ile kuruldu; meşale, kaide, şamdan, sütun, kemer, sandık, varil ve burçlar **`MultiMeshInstance3D`** ile toplu çizime alındı. Düşmanlar tek geçişli Fresnel mürekkep dış hatla gölgesiz çizilir (geometri yükü yarıya indi).
+- **`0` Döngülü Shaderlar & Hazır Dokular:** Eldiven Voronoi çatlakları açılışta bir kez üretilen **`128×128` kesintisiz `crack_tex`** dokusundan okunur; zemin dönüşüm çemberi polar katlama (`mod`) ile `0` döngüye, el alevleri `2` `noise2()` çağrısına indirildi.
+- **Parçacık & Efekt Sınırları:** Yıldız tozu `120`, kristal kıvılcım `18×4`, el alevi `14`, avuç kıvılcım `12`, mermi izi `0.15s`, eşzamanlı patlama limiti `14`.
+- **`Ultra Performans` Modu (`F3`):** `%75` 3B çözünürlük ölçeği, bloom/gölge/tanrı ışını kapalı.
 
 ## v0.3.1 Performans & FPS Optimizasyonu
 - **Gölge & Işık Optimizasyonu:** `32` gölge geçişi (4 kristal × 6 küp yüzey + 4 spot + 4 ay split) → **`2` gölge geçişine** indirildi (`SHADOW_PARALLEL_2_SPLITS`, `64m`, gölgesiz hacimsel tanrı ışınları ve kristaller).

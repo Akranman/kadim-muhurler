@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back;
 
+uniform sampler2D crack_tex : filter_linear_mipmap, repeat_enable;
 uniform vec4 element_color : source_color = vec4(1.0, 0.42, 0.06, 1.0);
 uniform vec4 element_core : source_color = vec4(1.0, 0.86, 0.30, 1.0);
 uniform float glow_strength : hint_range(0.0, 6.0) = 1.55;
@@ -8,35 +9,6 @@ uniform float pulse_speed : hint_range(0.5, 10.0) = 3.2;
 
 varying vec3 v_local_pos;
 varying vec3 v_local_nrm;
-
-vec2 hash22(vec2 p) {
-	p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
-	return fract(sin(p) * 43758.5453123);
-}
-
-// Fast seamless 2D cylindrical Voronoi (9 samples vs 54 in v0.3.0) with periodic angle wrap
-float voronoi_edge_2d(vec2 x, float wrap_x) {
-	vec2 n = floor(x);
-	vec2 f = fract(x);
-	float f1 = 8.0;
-	float f2 = 8.0;
-	for (int j = -1; j <= 1; j++) {
-		for (int i = -1; i <= 1; i++) {
-			vec2 g = vec2(float(i), float(j));
-			vec2 cell = vec2(mod(n.x + g.x, wrap_x), n.y + g.y);
-			vec2 o = hash22(cell);
-			vec2 r = g + o - f;
-			float d = dot(r, r);
-			if (d < f1) {
-				f2 = f1;
-				f1 = d;
-			} else if (d < f2) {
-				f2 = d;
-			}
-		}
-	}
-	return sqrt(f2) - sqrt(f1);
-}
 
 void vertex() {
 	v_local_pos = VERTEX;
@@ -58,10 +30,9 @@ void fragment() {
 	float gold_edge_dark = 1.0 - smoothstep(0.0, 0.0022, abs(y - 0.0435)) * 0.65 - smoothstep(0.0, 0.0022, abs(y - 0.0625)) * 0.65;
 	gold_base *= max(0.35, gold_edge_dark);
 
-	// Fast seamless cylindrical Voronoi plates & magma veins
-	vec2 cyl_uv = vec2((ang + 3.14159265) * (24.0 / 6.2831853), y * 54.0);
-	float v_edge = voronoi_edge_2d(cyl_uv, 24.0);
-	float plate_seam = 1.0 - smoothstep(0.018, 0.072, v_edge);
+	// 0-loop pre-baked seamless Voronoi edge distance lookup
+	float v_edge = texture(crack_tex, vec2(ang * 0.15915494 + 0.5, y * 4.5)).r;
+	float plate_seam = 1.0 - smoothstep(0.03, 0.12, v_edge);
 	float facet_shade = floor(clamp(0.45 + 0.55 * abs(dot(normalize(v_local_nrm), vec3(0.4, 0.8, 0.35))), 0.0, 1.0) * 4.0) / 4.0;
 	vec3 obsidian_col = mix(vec3(0.065, 0.075, 0.115), vec3(0.165, 0.19, 0.265), facet_shade);
 	obsidian_col *= (1.0 - plate_seam * 0.35);
@@ -69,7 +40,7 @@ void fragment() {
 	float pulse = 0.88 + 0.12 * sin(TIME * pulse_speed + y * 32.0);
 	float hand_zone = 1.0 - smoothstep(0.036, 0.044, y);
 	float knuckle_boost = smoothstep(0.032, -0.055, y);
-	float crack_mask = (1.0 - smoothstep(0.012, 0.062, v_edge)) * (0.48 + 0.52 * knuckle_boost);
+	float crack_mask = (1.0 - smoothstep(0.025, 0.11, v_edge)) * (0.48 + 0.52 * knuckle_boost);
 	crack_mask = clamp(crack_mask, 0.0, 1.0) * hand_zone;
 
 	// Crisp longitudinal molten channels on forearm (y > 0.064)

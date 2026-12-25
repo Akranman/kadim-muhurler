@@ -319,6 +319,8 @@ func _spawn_ring(pos: Vector3, color: Color, max_r: float, dur: float = 0.44, ho
 
 
 func _spawn_burst(pos: Vector3, color: Color, amount: int = 24, speed: float = 8.0, life: float = 0.52, size: float = 0.32) -> void:
+	if _bursts.size() >= 14:
+		return
 	var p := CPUParticles3D.new()
 	p.one_shot = true
 	p.explosiveness = 0.92
@@ -536,11 +538,12 @@ func _spawn_projectile(origin: Vector3, dir: Vector3, spell: Dictionary, is_homi
 	root.add_child(_make_sprite(spell["secondary"], 0.018 * sm, 0.36))
 	root.add_child(_make_sprite(spell["color"], 0.013 * sm, 0.78))
 	root.add_child(_make_sprite(Color.WHITE, 0.006 * sm, 0.98))
-	var l := OmniLight3D.new()
-	l.light_color = spell["color"]
-	l.light_energy = 3.2 if is_fus else 1.8
-	l.omni_range = 8.5
-	root.add_child(l)
+	if is_fus:
+		var l := OmniLight3D.new()
+		l.light_color = spell["color"]
+		l.light_energy = 3.2
+		l.omni_range = 8.5
+		root.add_child(l)
 	add_child(root)
 	root.global_position = origin
 
@@ -694,7 +697,7 @@ func tick_spells(delta: float) -> void:
 		node.global_position += (p["vel"] as Vector3) * delta
 		p["trail"] = float(p["trail"]) - delta
 		if float(p["trail"]) <= 0.0:
-			p["trail"] = 0.055
+			p["trail"] = 0.15
 			_spawn_burst(node.global_position, sp["color"], 3, 1.5, 0.18, 0.24)
 
 		var out := node.global_position.y <= 0.15 or absf(node.global_position.x) >= DungeonArena.PLAYABLE_LIMIT or absf(node.global_position.z) >= DungeonArena.PLAYABLE_LIMIT

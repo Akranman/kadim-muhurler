@@ -96,20 +96,16 @@ void fragment() {
 			float diag_cross = (1.0 - smoothstep(0.04, 0.10, min(abs(p.x), abs(p.y)))) * smoothstep(8.2, 8.35, r) * (1.0 - smoothstep(13.7, 13.85, r));
 			gold_m = max(gold_m, diag_cross * 0.45);
 
-			// Glowing cyan arcane nexus & cardinal vertex medallions
+			// Glowing cyan arcane nexus & cardinal vertex medallions (0-loop polar folding)
 			float cyan_m = 0.0;
 			cyan_m = max(cyan_m, (1.0 - smoothstep(0.35, 1.05, r)) * 0.95);
 			cyan_m = max(cyan_m, ring_line(r, 1.25, 0.08) * 0.9);
-			for (int i = 0; i < 6; i++) {
-				float a = float(i) * 1.04719755 + 1.5707963;
-				vec2 node_pt = vec2(cos(a), sin(a)) * 13.8;
-				cyan_m = max(cyan_m, 1.0 - smoothstep(0.28, 0.62, length(p - node_pt)));
-			}
-			for (int i = 0; i < 4; i++) {
-				float a = float(i) * 1.5707963;
-				vec2 node_pt = vec2(cos(a), sin(a)) * 8.2;
-				cyan_m = max(cyan_m, 1.0 - smoothstep(0.22, 0.50, length(p - node_pt)));
-			}
+			float a6 = mod(ang - 1.5707963 + 0.5235988, 1.04719755) - 0.5235988;
+			vec2 p6 = vec2(cos(a6), sin(a6)) * r;
+			cyan_m = max(cyan_m, 1.0 - smoothstep(0.28, 0.62, length(p6 - vec2(13.8, 0.0))));
+			float a4 = mod(ang + 0.7853982, 1.5707963) - 0.7853982;
+			vec2 p4 = vec2(cos(a4), sin(a4)) * r;
+			cyan_m = max(cyan_m, 1.0 - smoothstep(0.22, 0.50, length(p4 - vec2(8.2, 0.0))));
 
 			base_stone = mix(base_stone, circle_gold.rgb, clamp(gold_m * 0.78, 0.0, 1.0));
 			base_stone = mix(base_stone, circle_cyan.rgb, clamp(cyan_m * 0.80, 0.0, 1.0));

@@ -26,6 +26,7 @@ const SHADER_SKY := preload("res://shaders/astral_sky.gdshader")
 const SHADER_STONE := preload("res://shaders/astral_sanctuary_stone.gdshader")
 const SHADER_CRYSTAL := preload("res://shaders/sanctum_crystal.gdshader")
 const SHADER_MANDALA := preload("res://shaders/mandala_window.gdshader")
+const SHADER_GODRAY := preload("res://shaders/godray_shaft.gdshader")
 
 var spawn_points: Array[Vector3] = [
 	Vector3(0.0, 0.0, -38.0),
@@ -47,12 +48,16 @@ var current_quality := "medium"
 var _crystal_base_y: Array[float] = []
 var _crystal_rings: Array[Node3D] = []
 var _crystal_embers: Array[GPUParticles3D] = []
-var _godray_spots: Array[SpotLight3D] = []
+var _godray_meshes: Array[MeshInstance3D] = []
 var _world_env: WorldEnvironment
 var _moon_light: DirectionalLight3D
 var _starlight_motes: GPUParticles3D
 var _stone_mat_cache: Dictionary = {}
-var _torch_lights: Array[Dictionary] = []
+var _torch_lights: Array[Dictionary] = [] # Holds ONLY the 4 crystal OmniLight3Ds in v0.4.0
+var _torch_transforms: Array[Transform3D] = []
+var _shared_ember_pmat: ParticleProcessMaterial
+var _shared_ember_quad: QuadMesh
+var _shared_torch_glow_mat: StandardMaterial3D
 var _time := 0.0
 var _glow_tex: GradientTexture2D
 
@@ -65,6 +70,7 @@ func _ready() -> void:
 	_build_grand_arches()
 	_build_colonnades_and_sanctum()
 	_build_tactical_clusters()
+	_build_torches_multimesh()
 	_build_physics_colliders()
 	_build_starlight_motes()
 
@@ -75,7 +81,7 @@ func _process(delta: float) -> void:
 		var light: OmniLight3D = entry["light"]
 		var phase: float = entry["phase"]
 		var base: float = entry["base"]
-		var flicker := sin(_time * 7.2 + phase) * 0.12 + sin(_time * 16.5 + phase * 1.7) * 0.06
+		var flicker := sin(_time * 6.5 + phase) * 0.10 + sin(_time * 14.0 + phase * 1.7) * 0.05
 		light.light_energy = base * (1.0 + flicker)
 
 	for i in range(sanctum_crystals.size()):
@@ -175,7 +181,7 @@ func _style_glb_as_stone(inst: Node, is_floor: bool, has_gold_trim: bool, band_m
 		_style_glb_as_stone(child, is_floor, has_gold_trim, band_min, band_max, tint)
 
 
-func _build_multimesh(node_name: String, mesh: Mesh, transforms: Array[Transform3D], mat: Material = null) -> void:
+func _build_multimesh(node_name: String, mesh: Mesh, transforms: Array[Transform3D], mat: Material = null, cast_shadow: bool = true) -> void:
 	if mesh == null or transforms.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -187,6 +193,7 @@ func _build_multimesh(node_name: String, mesh: Mesh, transforms: Array[Transform
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = node_name
 	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if mat != null:
 		mmi.material_override = mat
 	add_child(mmi)
@@ -201,86 +208,61 @@ func _build_environment_and_lights() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#4a5c88")
-	env.ambient_light_energy = 0.52
+	env.ambient_light_color = Color("#546a9c")
+	env.ambient_light_energy = 0.62
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-	# ACES Tonemapping & HDR Adjustments
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.02
+	env.tonemap_exposure = 1.04
 	env.tonemap_white = 6.0
-	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.08
-	env.adjustment_saturation = 1.14
-	env.adjustment_brightness = 0.98
+	env.adjustment_enabled = false
 
-	# Balanced Forward+ GPU Defaults (60-144 FPS); High/Ultra presets unlock SSAO/SSR/4-split MSAA via [F3]
+	# Ultra-fast GL Compatibility glow (disabled on "low" preset)
 	env.glow_enabled = true
 	env.glow_intensity = 0.42
-	env.glow_strength = 0.92
-	env.glow_bloom = 0.05
+	env.glow_strength = 0.88
+	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.18
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-
-	env.ssao_enabled = false
-	env.ssao_radius = 1.6
-	env.ssao_intensity = 1.8
-	env.ssil_enabled = false
-	env.ssr_enabled = false
-	env.ssr_max_steps = 32
-	env.ssr_fade_in = 0.15
-	env.ssr_fade_out = 2.0
-	env.sdfgi_enabled = false
-
-	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.0062
-	env.volumetric_fog_albedo = Color("#26355c")
-	env.volumetric_fog_gi_inject = 0.0
-	env.volumetric_fog_anisotropy = 0.62
-	env.volumetric_fog_length = 64.0
-	env.volumetric_fog_temporal_reprojection_enabled = true
-	env.fog_enabled = false
-	env.fog_light_color = Color("#18223d")
-	env.fog_density = 0.008
 
 	_world_env = WorldEnvironment.new()
 	_world_env.name = "SanctuaryWorldEnv"
 	_world_env.environment = env
 	add_child(_world_env)
 
-	# Single shadow-casting directional moon light (2 splits, 64m range)
+	# Single DirectionalLight3D for entire arena (0 second directional light, 0 spotlights, 0 volumetric fog)
 	_moon_light = DirectionalLight3D.new()
-	_moon_light.light_color = Color("#8fb2ff")
-	_moon_light.light_energy = 0.92
+	_moon_light.light_color = Color("#9cc0ff")
+	_moon_light.light_energy = 1.05
 	_moon_light.shadow_enabled = true
-	_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_moon_light.directional_shadow_max_distance = 64.0
+	_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	_moon_light.directional_shadow_max_distance = 45.0
 	_moon_light.rotation_degrees = Vector3(-48.0, 28.0, 0.0)
 	add_child(_moon_light)
 
-	var warm_fill := DirectionalLight3D.new()
-	warm_fill.light_color = Color("#e8a458")
-	warm_fill.light_energy = 0.24
-	warm_fill.rotation_degrees = Vector3(-22.0, -148.0, 0.0)
-	add_child(warm_fill)
+	# 4 fake volumetric god-ray shafts (unshaded QuadMesh, ~0.04ms total instead of 3D volumetric fog!)
+	var ray_mat := ShaderMaterial.new()
+	ray_mat.shader = SHADER_GODRAY
+	ray_mat.set_shader_parameter("beam_color", Color("#76a4ff"))
+	ray_mat.set_shader_parameter("intensity", 0.24)
+	var ray_quad := QuadMesh.new()
+	ray_quad.size = Vector2(11.0, 34.0)
+	ray_quad.material = ray_mat
 
-	# 2 angled volumetric god-ray spotlights with shadows disabled (dramatic rays at 0 shadow cost)
-	var godray_defs := [
-		[Vector3(-18.0, 26.0, -24.0), Vector3(0.0, 0.5, -2.0)],
-		[Vector3(18.0, 26.0, -24.0), Vector3(0.0, 0.5, 4.0)],
+	var ray_defs := [
+		[Vector3(-12.0, 14.0, -24.0), Vector3(-18.0, 0.0, 24.0)],
+		[Vector3(10.0, 15.0, -26.0), Vector3(-14.0, 0.0, 22.0)],
+		[Vector3(-2.0, 16.0, -14.0), Vector3(-16.0, 0.0, 26.0)],
+		[Vector3(20.0, 14.0, -10.0), Vector3(-20.0, 0.0, 22.0)],
 	]
-	for gd in godray_defs:
-		var spot := SpotLight3D.new()
-		spot.light_color = Color("#9cc0ff")
-		spot.light_energy = 3.8
-		spot.light_volumetric_fog_energy = 8.5
-		spot.spot_range = 52.0
-		spot.spot_angle = 28.0
-		spot.spot_attenuation = 1.15
-		spot.shadow_enabled = false
-		spot.look_at_from_position(gd[0], gd[1], Vector3.UP)
-		add_child(spot)
-		_godray_spots.append(spot)
+	for rd in ray_defs:
+		var mi := MeshInstance3D.new()
+		mi.mesh = ray_quad
+		mi.position = rd[0]
+		mi.rotation_degrees = rd[1]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		_godray_meshes.append(mi)
 
 
 func _chunk_append(store: Dictionary, key: String, tf: Transform3D) -> void:
@@ -290,33 +272,33 @@ func _chunk_append(store: Dictionary, key: String, tf: Transform3D) -> void:
 	(store[key] as Array).append(tf)
 
 
-func _build_chunked(prefix: String, mesh: Mesh, store: Dictionary, mat: Material = null) -> void:
+func _build_chunked(prefix: String, mesh: Mesh, store: Dictionary, mat: Material = null, cast_shadow: bool = true) -> void:
 	for key in store.keys():
 		var arr: Array[Transform3D] = []
 		for t in store[key]:
 			arr.append(t)
-		_build_multimesh("%s_%s" % [prefix, key], mesh, arr, mat)
+		_build_multimesh("%s_%s" % [prefix, key], mesh, arr, mat, cast_shadow)
 
 
 func _build_floor_multimesh() -> void:
+	# 4x fewer floor triangles: 12x12 tiles at 8m spacing (scaled 2x) instead of 24x24!
 	var stone_tf: Dictionary = {}
 	var grate_tf: Dictionary = {}
 	var rocks_tf: Dictionary = {}
 
-	for gx in range(-12, 12):
-		for gz in range(-12, 12):
-			var pos := Vector3((float(gx) + 0.5) * 4.0, 0.0, (float(gz) + 0.5) * 4.0)
+	for gx in range(-6, 6):
+		for gz in range(-6, 6):
+			var pos := Vector3((float(gx) + 0.5) * 8.0, 0.0, (float(gz) + 0.5) * 8.0)
 			var rot_y := float(absi(gx * 7 + gz * 13) % 4) * (PI * 0.5)
-			var tf := Transform3D(Basis(Vector3.UP, rot_y), pos)
-			var chunk_key := "%d_%d" % [floori(float(gx + 12) / 6.0), floori(float(gz + 12) / 6.0)]
+			var tf := Transform3D(Basis(Vector3.UP, rot_y).scaled(Vector3(2.0, 1.0, 2.0)), pos)
+			var chunk_key := "%d_%d" % [floori(float(gx + 6) / 6.0), floori(float(gz + 6) / 6.0)]
 
 			var dist := Vector2(pos.x, pos.z).length()
-			var is_outer := (absi(gx) >= 8 or absi(gz) >= 8)
+			var is_outer := (absi(gx) >= 4 or absi(gz) >= 4)
 
-			# Keep the central arcane transmutation circle clean smooth flagstones
-			if dist > 16.5 and is_outer and (absi(gx * 11 + gz * 5) % 4 == 0):
+			if dist > 18.0 and is_outer and (absi(gx * 11 + gz * 5) % 4 == 0):
 				_chunk_append(rocks_tf, chunk_key, tf)
-			elif dist > 18.0 and (absi(gx) == 4 or absi(gz) == 4) and ((absi(gx) + absi(gz)) % 2 == 0):
+			elif dist > 20.0 and (absi(gx) == 2 or absi(gz) == 2) and ((absi(gx) + absi(gz)) % 2 == 0):
 				_chunk_append(grate_tf, chunk_key, tf)
 			else:
 				_chunk_append(stone_tf, chunk_key, tf)
@@ -325,43 +307,46 @@ func _build_floor_multimesh() -> void:
 	var d_grate := _extract_glb_mesh_and_tex(FLOOR_GRATE)
 	var d_rocks := _extract_glb_mesh_and_tex(FLOOR_ROCKS)
 
-	_build_chunked("FloorStoneMM", d_stone["mesh"], stone_tf, _make_stone_material(d_stone["tex"], true, false))
-	_build_chunked("FloorGrateMM", d_grate["mesh"], grate_tf, _make_stone_material(d_grate["tex"], true, false))
-	_build_chunked("FloorRocksMM", d_rocks["mesh"], rocks_tf, _make_stone_material(d_rocks["tex"], true, false))
+	_build_chunked("FloorStoneMM", d_stone["mesh"], stone_tf, _make_stone_material(d_stone["tex"], true, false), false)
+	_build_chunked("FloorGrateMM", d_grate["mesh"], grate_tf, _make_stone_material(d_grate["tex"], true, false), false)
+	_build_chunked("FloorRocksMM", d_rocks["mesh"], rocks_tf, _make_stone_material(d_rocks["tex"], true, false), false)
 
 
-func _place_torch(pos: Vector3, rot_y: float = 0.0, energy: float = 1.6, omni_range: float = 15.0, cast_shadow: bool = false) -> void:
-	var torch := TORCH_PIECE.instantiate() as Node3D
-	torch.position = pos
-	torch.rotation.y = rot_y
-	_disable_shadows_recursive(torch)
-	add_child(torch)
+func _queue_torch(pos: Vector3, rot_y: float = 0.0) -> void:
+	_torch_transforms.append(Transform3D(Basis(Vector3.UP, rot_y), pos))
 
-	var light := OmniLight3D.new()
-	light.light_color = Color("#ff9838")
-	light.light_energy = energy
-	light.omni_range = omni_range
-	light.omni_attenuation = 1.35
-	light.shadow_enabled = cast_shadow
-	light.light_volumetric_fog_energy = 2.0
-	light.distance_fade_enabled = true
-	light.distance_fade_begin = 38.0
-	light.distance_fade_length = 12.0
-	light.position = Vector3(pos.x, pos.y + 2.35, pos.z)
-	add_child(light)
-	_torch_lights.append({
-		"light": light,
-		"base": energy,
-		"phase": randf() * TAU,
-	})
+
+func _build_torches_multimesh() -> void:
+	# 1 batched MultiMesh draw call for all 12 torches + zero real-time torch OmniLights (sprite flame glow instead)
+	var d_torch := _extract_glb_mesh_and_tex(TORCH_PIECE)
+	_build_multimesh("TorchesMM", d_torch["mesh"], _torch_transforms, null, false)
+
+	_shared_torch_glow_mat = StandardMaterial3D.new()
+	_shared_torch_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_shared_torch_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_shared_torch_glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_shared_torch_glow_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_shared_torch_glow_mat.albedo_texture = _glow_tex
+	_shared_torch_glow_mat.albedo_color = Color(1.0, 0.64, 0.22, 0.85)
+	_shared_torch_glow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+
+	for tf in _torch_transforms:
+		var sp := Sprite3D.new()
+		sp.texture = _glow_tex
+		sp.pixel_size = 0.014
+		sp.position = tf.origin + Vector3(0.0, 2.38, 0.0)
+		sp.material_override = _shared_torch_glow_mat
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(sp)
 
 
 func _build_walls_and_bastions() -> void:
-	var wall_tf: Dictionary = {}
-	var arch_tf: Dictionary = {}
-	var window_tf: Dictionary = {}
-	var banner_tf: Dictionary = {}
-	var bastion_tf: Dictionary = {}
+	# 2x fewer wall segments: 12 segments per side at 8m spacing (scaled 2x wide)
+	var wall_tf: Array[Transform3D] = []
+	var arch_tf: Array[Transform3D] = []
+	var window_tf: Array[Transform3D] = []
+	var banner_tf: Array[Transform3D] = []
+	var bastion_tf: Array[Transform3D] = []
 
 	var sides := [
 		{"dir": "north", "fixed": -ARENA_HALF_SIZE, "rot": 0.0, "inward": Vector3(0.0, 0.0, 1.0)},
@@ -376,33 +361,30 @@ func _build_walls_and_bastions() -> void:
 		var fixed: float = s["fixed"]
 		var inward: Vector3 = s["inward"]
 		var is_ns := (dir_name == "north" or dir_name == "south")
-		for i in range(-12, 12):
-			var coord := (float(i) + 0.5) * 4.0
-			# Leave open central span for the towering grand arch centerpiece
+		for i in range(-6, 6):
+			var coord := (float(i) + 0.5) * 8.0
 			if absf(coord) < 5.0:
 				continue
 			var pos := Vector3(coord, 0.0, fixed) if is_ns else Vector3(fixed, 0.0, coord)
-			var wall_basis := Basis(Vector3.UP, rot_y).scaled(Vector3(1.0, 1.65, 1.0))
+			var wall_basis := Basis(Vector3.UP, rot_y).scaled(Vector3(2.0, 1.65, 1.2))
 			var tf := Transform3D(wall_basis, pos)
-			var idx_abs := absi(i + 12)
-			var seg_key := "%s_%d" % [dir_name, floori(float(i + 12) / 6.0)]
-			if idx_abs % 4 == 0:
-				_chunk_append(arch_tf, seg_key, tf)
-			elif idx_abs % 6 == 0:
-				_chunk_append(window_tf, seg_key, tf)
+			var idx_abs := absi(i + 6)
+			if idx_abs % 2 == 0:
+				arch_tf.append(tf)
+			elif idx_abs % 3 == 0:
+				window_tf.append(tf)
 			else:
-				_chunk_append(wall_tf, seg_key, tf)
+				wall_tf.append(tf)
 
-			if idx_abs % 4 == 2:
-				var bpos := pos + inward * 0.65 + Vector3(0.0, 1.35, 0.0)
-				_chunk_append(banner_tf, seg_key, Transform3D(Basis(Vector3.UP, rot_y).scaled(Vector3.ONE * 1.2), bpos))
+			if idx_abs % 2 == 1:
+				var bpos := pos + inward * 0.72 + Vector3(0.0, 1.35, 0.0)
+				banner_tf.append(Transform3D(Basis(Vector3.UP, rot_y).scaled(Vector3.ONE * 1.25), bpos))
 
 		var mid_pos := Vector3(0.0, 0.0, fixed) if is_ns else Vector3(fixed, 0.0, 0.0)
-		_place_torch(mid_pos + inward * 2.2, rot_y, 1.8, 16.0)
+		_queue_torch(mid_pos + inward * 2.2, rot_y)
 		for bp_off in [-24.0, 24.0]:
 			var bpos := Vector3(bp_off, 0.0, fixed) if is_ns else Vector3(fixed, 0.0, bp_off)
-			var qk := "%d_%d" % [0 if bpos.x < 0.0 else 1, 0 if bpos.z < 0.0 else 1]
-			_chunk_append(bastion_tf, qk, Transform3D(Basis.IDENTITY.scaled(Vector3(1.3, 1.85, 1.3)), bpos))
+			bastion_tf.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.3, 1.85, 1.3)), bpos))
 
 	for c in [
 		Vector2(-ARENA_HALF_SIZE, -ARENA_HALF_SIZE),
@@ -410,8 +392,7 @@ func _build_walls_and_bastions() -> void:
 		Vector2(-ARENA_HALF_SIZE, ARENA_HALF_SIZE),
 		Vector2(ARENA_HALF_SIZE, ARENA_HALF_SIZE),
 	]:
-		var ck := "%d_%d" % [0 if c.x < 0.0 else 1, 0 if c.y < 0.0 else 1]
-		_chunk_append(bastion_tf, ck, Transform3D(Basis.IDENTITY.scaled(Vector3(1.5, 2.05, 1.5)), Vector3(c.x, 0.0, c.y)))
+		bastion_tf.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.5, 2.05, 1.5)), Vector3(c.x, 0.0, c.y)))
 
 	var d_wall := _extract_glb_mesh_and_tex(WALL_PIECE)
 	var d_arch := _extract_glb_mesh_and_tex(WALL_ARCHED)
@@ -419,11 +400,11 @@ func _build_walls_and_bastions() -> void:
 	var d_ban := _extract_glb_mesh_and_tex(BANNER_BLUE)
 	var d_bas := _extract_glb_mesh_and_tex(PILLAR_PIECE)
 
-	_build_chunked("WallsStandardMM", d_wall["mesh"], wall_tf, _make_stone_material(d_wall["tex"], false, true, 3.4, 3.9))
-	_build_chunked("WallsArchedMM", d_arch["mesh"], arch_tf, _make_stone_material(d_arch["tex"], false, true, 3.4, 3.9))
-	_build_chunked("WallsWindowMM", d_win["mesh"], window_tf, _make_stone_material(d_win["tex"], false, true, 3.4, 3.9))
-	_build_chunked("WallBannersMM", d_ban["mesh"], banner_tf)
-	_build_chunked("WallBastionsMM", d_bas["mesh"], bastion_tf, _make_stone_material(d_bas["tex"], false, true, 3.3, 3.85))
+	_build_multimesh("WallsStandardMM", d_wall["mesh"], wall_tf, _make_stone_material(d_wall["tex"], false, true, 3.4, 3.9), true)
+	_build_multimesh("WallsArchedMM", d_arch["mesh"], arch_tf, _make_stone_material(d_arch["tex"], false, true, 3.4, 3.9), true)
+	_build_multimesh("WallsWindowMM", d_win["mesh"], window_tf, _make_stone_material(d_win["tex"], false, true, 3.4, 3.9), true)
+	_build_multimesh("WallBannersMM", d_ban["mesh"], banner_tf, null, false)
+	_build_multimesh("WallBastionsMM", d_bas["mesh"], bastion_tf, _make_stone_material(d_bas["tex"], false, true, 3.3, 3.85), true)
 
 
 func _create_mandala_quad(size: float, mode: int, primary: Color, accent: Color, spin: float, boost: float) -> MeshInstance3D:
@@ -444,7 +425,6 @@ func _create_mandala_quad(size: float, mode: int, primary: Color, accent: Color,
 
 
 func _build_grand_arches() -> void:
-	# Monumental twilight gilded arches centered on N/S/W/E walls (inspired by ss.png)
 	var configs := [
 		{"pos": Vector3(0.0, 0.0, -46.8), "rot": 0.0, "has_mandala": true},
 		{"pos": Vector3(0.0, 0.0, 46.8), "rot": PI, "has_mandala": true},
@@ -474,7 +454,6 @@ func _build_grand_arches() -> void:
 			mandala.position = Vector3(0.0, 6.2, 0.35)
 			root_arch.add_child(mandala)
 
-			# Flank doorway buttress beneath the mandala arch
 			var doorway := WALL_DOORWAY.instantiate() as Node3D
 			doorway.position = Vector3(-1.45, 0.0, -0.45)
 			doorway.scale = Vector3(1.8, 1.8, 1.8)
@@ -482,35 +461,47 @@ func _build_grand_arches() -> void:
 			root_arch.add_child(doorway)
 
 
-func _spawn_sanctum_crystal_pedestal(pos: Vector3) -> void:
-	var ped := COLUMN_PIECE.instantiate() as Node3D
-	ped.position = Vector3(pos.x, 0.0, pos.z)
-	ped.scale = Vector3(1.65, 1.0, 1.65)
-	_style_glb_as_stone(ped, false, true, 1.15, 1.38, Color(0.32, 0.38, 0.56))
-	add_child(ped)
-	_add_cylinder_collider(Vector3(pos.x, 1.2, pos.z), 0.72, 2.4)
+func _ensure_shared_ember_assets() -> void:
+	if _shared_ember_pmat != null:
+		return
+	_shared_ember_pmat = ParticleProcessMaterial.new()
+	_shared_ember_pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	_shared_ember_pmat.emission_sphere_radius = 0.72
+	_shared_ember_pmat.direction = Vector3.UP
+	_shared_ember_pmat.spread = 32.0
+	_shared_ember_pmat.initial_velocity_min = 0.4
+	_shared_ember_pmat.initial_velocity_max = 1.4
+	_shared_ember_pmat.gravity = Vector3(0.0, 0.35, 0.0)
+	_shared_ember_pmat.scale_min = 0.55
+	_shared_ember_pmat.scale_max = 1.25
+	_shared_ember_pmat.color = Color(1.0, 0.76, 0.28, 0.9)
 
-	var candles := CANDLE_TRIPLE.instantiate() as Node3D
-	candles.position = Vector3(pos.x + 0.55, 0.0, pos.z + 0.4)
-	_disable_shadows_recursive(candles)
-	add_child(candles)
+	var emat := StandardMaterial3D.new()
+	emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	emat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	emat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	emat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	emat.albedo_texture = _glow_tex
+	emat.albedo_color = Color(1.0, 0.72, 0.25, 0.95)
+	emat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_shared_ember_quad = QuadMesh.new()
+	_shared_ember_quad.size = Vector2(0.14, 0.14)
+	_shared_ember_quad.material = emat
 
-	# Genuine Kenney CC0 crystal_sanctum.glb hovering above pedestal
-	var crystal_holder := Node3D.new()
+
+func _spawn_sanctum_crystal_visual(pos: Vector3, cmat: ShaderMaterial) -> void:
 	var base_y := 2.45
+	var crystal_holder := Node3D.new()
 	crystal_holder.position = Vector3(pos.x, base_y, pos.z)
 	add_child(crystal_holder)
 
 	var crys := CRYSTAL_SANCTUM.instantiate() as Node3D
 	crys.scale = Vector3(2.8, 3.3, 2.8)
-	var cmat := ShaderMaterial.new()
-	cmat.shader = SHADER_CRYSTAL
 	_apply_shader_recursive(crys, cmat, false)
 	crystal_holder.add_child(crys)
 	sanctum_crystals.append(crystal_holder)
 	_crystal_base_y.append(base_y)
 
-	# Twin tilted luminous white orbital energy rings
 	var ring_a := _create_mandala_quad(2.85, 1, Color("#eef5ff"), Color("#ffd278"), 0.0, 1.35)
 	ring_a.rotation_degrees = Vector3(68.0, 0.0, 22.0)
 	crystal_holder.add_child(ring_a)
@@ -521,14 +512,16 @@ func _spawn_sanctum_crystal_pedestal(pos: Vector3) -> void:
 	crystal_holder.add_child(ring_b)
 	_crystal_rings.append(ring_b)
 
-	# Shadowless amber point light (saves 24 cubemap shadow passes per frame across 4 crystals)
+	# ONLY 4 OmniLights in entire scene (shadowless, short range, distance fade)
 	var clight := OmniLight3D.new()
 	clight.light_color = Color("#ff9d3b")
 	clight.light_energy = 2.4
-	clight.omni_range = 24.0
+	clight.omni_range = 18.0
 	clight.omni_attenuation = 1.25
 	clight.shadow_enabled = false
-	clight.light_volumetric_fog_energy = 2.6
+	clight.distance_fade_enabled = true
+	clight.distance_fade_begin = 28.0
+	clight.distance_fade_length = 10.0
 	clight.position = Vector3(pos.x, base_y + 1.0, pos.z)
 	add_child(clight)
 	_torch_lights.append({
@@ -537,53 +530,43 @@ func _spawn_sanctum_crystal_pedestal(pos: Vector3) -> void:
 		"phase": randf() * TAU,
 	})
 
-	# GPU-driven golden ember fountain around crystal
+	_ensure_shared_ember_assets()
 	var embers := GPUParticles3D.new()
-	embers.amount = 36
+	embers.amount = 18
 	embers.lifetime = 2.1
 	embers.position = Vector3(pos.x, base_y + 0.4, pos.z)
 	embers.visibility_aabb = AABB(Vector3(-4, -2, -4), Vector3(8, 8, 8))
-	var pmat := ParticleProcessMaterial.new()
-	pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	pmat.emission_sphere_radius = 0.72
-	pmat.direction = Vector3.UP
-	pmat.spread = 32.0
-	pmat.initial_velocity_min = 0.4
-	pmat.initial_velocity_max = 1.4
-	pmat.gravity = Vector3(0.0, 0.35, 0.0)
-	pmat.scale_min = 0.55
-	pmat.scale_max = 1.25
-	pmat.color = Color(1.0, 0.76, 0.28, 0.9)
-	embers.process_material = pmat
-
-	var emat := StandardMaterial3D.new()
-	emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	emat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	emat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	emat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	emat.albedo_texture = _glow_tex
-	emat.albedo_color = Color(1.0, 0.72, 0.25, 0.95)
-	emat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	var q := QuadMesh.new()
-	q.size = Vector2(0.14, 0.14)
-	q.material = emat
-	embers.draw_pass_1 = q
+	embers.process_material = _shared_ember_pmat
+	embers.draw_pass_1 = _shared_ember_quad
 	add_child(embers)
 	_crystal_embers.append(embers)
 
 
 func _build_colonnades_and_sanctum() -> void:
-	# 1. Inner Ritual Sanctum — 4 Floating Amber Crystal Altars at (±12, ±12)
+	# Batch pedestals, candles, sleek colonnades, framing arches, and outer bastion pillars into MultiMeshes!
+	var ped_tf: Array[Transform3D] = []
+	var candle_tf: Array[Transform3D] = []
+	var cmat := ShaderMaterial.new()
+	cmat.shader = SHADER_CRYSTAL
+
 	for p in [
 		Vector2(-12.0, -12.0),
 		Vector2(12.0, -12.0),
 		Vector2(-12.0, 12.0),
 		Vector2(12.0, 12.0),
 	]:
-		_spawn_sanctum_crystal_pedestal(Vector3(p.x, 0.0, p.y))
+		ped_tf.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.65, 1.0, 1.65)), Vector3(p.x, 0.0, p.y)))
+		candle_tf.append(Transform3D(Basis.IDENTITY, Vector3(p.x + 0.55, 0.0, p.y + 0.4)))
+		_add_cylinder_collider(Vector3(p.x, 1.2, p.y), 0.72, 2.4)
+		_spawn_sanctum_crystal_visual(Vector3(p.x, 0.0, p.y), cmat)
 
-	# 2. Towering Gilded Colonnades flanking north/south/east/west approaches
-	var sleek_coords := [
+	var d_col := _extract_glb_mesh_and_tex(COLUMN_PIECE)
+	var d_can := _extract_glb_mesh_and_tex(CANDLE_TRIPLE)
+	_build_multimesh("PedestalsMM", d_col["mesh"], ped_tf, _make_stone_material(d_col["tex"], false, true, 1.15, 1.38, Color(0.32, 0.38, 0.56)), true)
+	_build_multimesh("CandlesMM", d_can["mesh"], candle_tf, null, false)
+
+	var sleek_tf: Array[Transform3D] = []
+	for c in [
 		Vector2(-12.0, -28.0),
 		Vector2(12.0, -28.0),
 		Vector2(-12.0, 28.0),
@@ -592,50 +575,46 @@ func _build_colonnades_and_sanctum() -> void:
 		Vector2(28.0, -12.0),
 		Vector2(-28.0, 12.0),
 		Vector2(28.0, 12.0),
-	]
-	for c in sleek_coords:
-		var pil := PILLAR_SLEEK.instantiate() as Node3D
-		pil.position = Vector3(c.x, 0.0, c.y)
-		pil.scale = Vector3(1.55, 2.45, 1.55)
-		_style_glb_as_stone(pil, false, true, 3.3, 3.82, Color(0.32, 0.38, 0.56))
-		add_child(pil)
+	]:
+		sleek_tf.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.55, 2.45, 1.55)), Vector3(c.x, 0.0, c.y)))
 		_add_cylinder_collider(Vector3(c.x, 4.5, c.y), 1.0, 9.0)
 		var toward := Vector2(-c.x, -c.y).normalized()
-		_place_torch(Vector3(c.x + toward.x * 1.45, 0.0, c.y + toward.y * 1.45), 0.0, 1.65, 15.0)
+		_queue_torch(Vector3(c.x + toward.x * 1.45, 0.0, c.y + toward.y * 1.45), 0.0)
 
-	# 3. Framing Arched Bridges linking colonnade pairs (recreating ss.png open arches)
-	var framing_arches := [
+	var d_pil := _extract_glb_mesh_and_tex(PILLAR_SLEEK)
+	_build_multimesh("ColonnadesMM", d_pil["mesh"], sleek_tf, _make_stone_material(d_pil["tex"], false, true, 3.3, 3.82, Color(0.32, 0.38, 0.56)), true)
+
+	var arch_tf: Array[Transform3D] = []
+	for fa in [
 		[Vector3(-28.0, 4.2, -20.0), PI * 0.5],
 		[Vector3(28.0, 4.2, -20.0), -PI * 0.5],
 		[Vector3(-28.0, 4.2, 20.0), PI * 0.5],
 		[Vector3(28.0, 4.2, 20.0), -PI * 0.5],
 		[Vector3(-20.0, 4.2, -28.0), 0.0],
 		[Vector3(20.0, 4.2, -28.0), 0.0],
-	]
-	for fa in framing_arches:
-		var arch := WALL_OPEN_ARCH.instantiate() as Node3D
-		arch.position = fa[0]
-		arch.rotation.y = fa[1]
-		arch.scale = Vector3(2.8, 1.45, 1.35)
-		_style_glb_as_stone(arch, false, true, 3.2, 3.85, Color(0.28, 0.34, 0.50))
-		add_child(arch)
+	]:
+		arch_tf.append(Transform3D(Basis(Vector3.UP, fa[1]).scaled(Vector3(2.8, 1.45, 1.35)), fa[0]))
 
-	# 4. Outer Bastion Pillars at (±28, ±28)
+	var d_oa := _extract_glb_mesh_and_tex(WALL_OPEN_ARCH)
+	_build_multimesh("FramingArchesMM", d_oa["mesh"], arch_tf, _make_stone_material(d_oa["tex"], false, true, 3.2, 3.85, Color(0.28, 0.34, 0.50)), true)
+
+	var outer_tf: Array[Transform3D] = []
 	for b in [
 		Vector2(-28.0, -28.0),
 		Vector2(28.0, -28.0),
 		Vector2(-28.0, 28.0),
 		Vector2(28.0, 28.0),
 	]:
-		var bp := PILLAR_PIECE.instantiate() as Node3D
-		bp.position = Vector3(b.x, 0.0, b.y)
-		bp.scale = Vector3(1.35, 2.15, 1.35)
-		_style_glb_as_stone(bp, false, true, 3.25, 3.82, Color(0.32, 0.38, 0.56))
-		add_child(bp)
+		outer_tf.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.35, 2.15, 1.35)), Vector3(b.x, 0.0, b.y)))
 		_add_cylinder_collider(Vector3(b.x, 4.0, b.y), 1.2, 8.0)
+
+	var d_bp := _extract_glb_mesh_and_tex(PILLAR_PIECE)
+	_build_multimesh("OuterBastionsMM", d_bp["mesh"], outer_tf, _make_stone_material(d_bp["tex"], false, true, 3.25, 3.82, Color(0.32, 0.38, 0.56)), true)
 
 
 func _build_tactical_clusters() -> void:
+	var crate_tf: Array[Transform3D] = []
+	var barrel_tf: Array[Transform3D] = []
 	var clusters: Array[Vector2] = [
 		Vector2(-20.0, -20.0),
 		Vector2(20.0, -20.0),
@@ -653,29 +632,17 @@ func _build_tactical_clusters() -> void:
 	for i in range(clusters.size()):
 		var cl: Vector2 = clusters[i]
 		var rot := float(i) * 0.785
-		var crate := CRATES_PIECE.instantiate() as Node3D
-		crate.position = Vector3(cl.x, 0.0, cl.y)
-		crate.rotation.y = rot
-		_style_glb_as_stone(crate, false, false, 99.0, 100.0, Color(0.28, 0.30, 0.42))
-		_disable_shadows_recursive(crate)
-		add_child(crate)
+		crate_tf.append(Transform3D(Basis(Vector3.UP, rot), Vector3(cl.x, 0.0, cl.y)))
 		_add_box_collider(Vector3(cl.x, 1.1, cl.y), Vector3(2.1, 2.2, 2.1), rot)
 
 		var off := Vector2(2.1, 0.9).rotated(rot)
-		var barrel := BARREL_PIECE.instantiate() as Node3D
-		barrel.position = Vector3(cl.x + off.x, 0.0, cl.y + off.y)
-		barrel.rotation.y = float(i) * 1.1
-		_style_glb_as_stone(barrel, false, false, 99.0, 100.0, Color(0.26, 0.28, 0.40))
-		_disable_shadows_recursive(barrel)
-		add_child(barrel)
+		barrel_tf.append(Transform3D(Basis(Vector3.UP, float(i) * 1.1), Vector3(cl.x + off.x, 0.0, cl.y + off.y)))
 		_add_cylinder_collider(Vector3(cl.x + off.x, 1.0, cl.y + off.y), 0.75, 2.0)
 
-
-func _disable_shadows_recursive(node: Node) -> void:
-	if node is MeshInstance3D:
-		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for child in node.get_children():
-		_disable_shadows_recursive(child)
+	var d_cr := _extract_glb_mesh_and_tex(CRATES_PIECE)
+	var d_br := _extract_glb_mesh_and_tex(BARREL_PIECE)
+	_build_multimesh("CratesMM", d_cr["mesh"], crate_tf, _make_stone_material(d_cr["tex"], false, false, 99.0, 100.0, Color(0.28, 0.30, 0.42)), false)
+	_build_multimesh("BarrelsMM", d_br["mesh"], barrel_tf, _make_stone_material(d_br["tex"], false, false, 99.0, 100.0, Color(0.26, 0.28, 0.40)), false)
 
 
 func _build_physics_colliders() -> void:
@@ -736,10 +703,9 @@ func _add_box_collider(pos: Vector3, size: Vector3, rot_y: float = 0.0) -> void:
 
 
 func _build_starlight_motes() -> void:
-	# 320 GPU-computed drifting starlight dust motes filling the 96m sanctuary
 	_starlight_motes = GPUParticles3D.new()
 	_starlight_motes.name = "StarlightMotesGPU"
-	_starlight_motes.amount = 320
+	_starlight_motes.amount = 120
 	_starlight_motes.lifetime = 8.0
 	_starlight_motes.preprocess = 4.0
 	_starlight_motes.position = Vector3(0.0, 8.0, 0.0)
@@ -784,79 +750,75 @@ func apply_quality_preset(preset: String, main_vp: Viewport = null, vm_vp: SubVi
 	var env := _world_env.environment
 	var mote_ratio := 1.0
 	var ember_ratio := 1.0
+	var show_rays := true
 	var label := "Dengeli"
 
 	match preset:
 		"low":
-			label = "Performans"
+			label = "Ultra Performans"
 			env.glow_enabled = false
-			env.volumetric_fog_enabled = false
-			env.fog_enabled = true
-			env.fog_density = 0.008
-			env.fog_light_color = Color("#18223d")
-			env.ssao_enabled = false
-			env.ssr_enabled = false
-			env.ssil_enabled = false
-			env.sdfgi_enabled = false
+			show_rays = false
 			if _moon_light != null:
 				_moon_light.shadow_enabled = false
 			mote_ratio = 0.30
 			ember_ratio = 0.25
 			if main_vp != null:
+				main_vp.scaling_3d_scale = 0.75
 				main_vp.msaa_3d = Viewport.MSAA_DISABLED
+				main_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			if vm_vp != null:
 				vm_vp.msaa_3d = Viewport.MSAA_DISABLED
+				vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 		"high":
 			label = "Yüksek"
 			env.glow_enabled = true
-			env.volumetric_fog_enabled = true
-			env.fog_enabled = false
-			env.ssao_enabled = true
-			env.ssr_enabled = false
-			env.ssil_enabled = false
-			env.sdfgi_enabled = false
+			show_rays = true
 			if _moon_light != null:
 				_moon_light.shadow_enabled = true
 				_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+				_moon_light.directional_shadow_max_distance = 64.0
 			if main_vp != null:
+				main_vp.scaling_3d_scale = 1.0
 				main_vp.msaa_3d = Viewport.MSAA_2X
+				main_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			if vm_vp != null:
 				vm_vp.msaa_3d = Viewport.MSAA_DISABLED
+				vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 		"ultra":
 			label = "Ultra"
 			env.glow_enabled = true
-			env.volumetric_fog_enabled = true
-			env.fog_enabled = false
-			env.ssao_enabled = true
-			env.ssr_enabled = true
-			env.ssr_max_steps = 32
-			env.ssil_enabled = false
-			env.sdfgi_enabled = false
+			show_rays = true
 			if _moon_light != null:
 				_moon_light.shadow_enabled = true
-				_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+				_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+				_moon_light.directional_shadow_max_distance = 80.0
 			if main_vp != null:
+				main_vp.scaling_3d_scale = 1.0
 				main_vp.msaa_3d = Viewport.MSAA_4X
+				main_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			if vm_vp != null:
 				vm_vp.msaa_3d = Viewport.MSAA_2X
+				vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 		_:
 			current_quality = "medium"
 			label = "Dengeli"
 			env.glow_enabled = true
-			env.volumetric_fog_enabled = true
-			env.fog_enabled = false
-			env.ssao_enabled = false
-			env.ssr_enabled = false
-			env.ssil_enabled = false
-			env.sdfgi_enabled = false
+			show_rays = true
 			if _moon_light != null:
 				_moon_light.shadow_enabled = true
-				_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+				_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+				_moon_light.directional_shadow_max_distance = 45.0
 			if main_vp != null:
+				main_vp.scaling_3d_scale = 1.0
 				main_vp.msaa_3d = Viewport.MSAA_DISABLED
+				main_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			if vm_vp != null:
 				vm_vp.msaa_3d = Viewport.MSAA_DISABLED
+				vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 
+	for ray in _godray_meshes:
+		if is_instance_valid(ray):
+			ray.visible = show_rays
 	if _starlight_motes != null:
 		_starlight_motes.amount_ratio = mote_ratio
 	for em in _crystal_embers:

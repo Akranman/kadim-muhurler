@@ -91,7 +91,6 @@ func setup(eid: int, etype: String, cfg: Dictionary, scene: PackedScene, wave_sc
 
 
 const SHADER_ENEMY := preload("res://shaders/astral_enemy.gdshader")
-const SHADER_OUTLINE := preload("res://shaders/ink_outline.gdshader")
 
 const CLASS_ACCENTS := {
 	"minion": Color("#38bdf8"),
@@ -100,19 +99,14 @@ const CLASS_ACCENTS := {
 	"mage": Color("#d946ef"),
 }
 
-static var _shared_outline_mat: ShaderMaterial = null
 var _last_flash_val := -1.0
 var _last_burn_val := -1.0
 
 func _collect_visuals(node: Node) -> void:
-	if _shared_outline_mat == null:
-		_shared_outline_mat = ShaderMaterial.new()
-		_shared_outline_mat.shader = SHADER_OUTLINE
-		_shared_outline_mat.set_shader_parameter("outline_width", 0.022)
-		_shared_outline_mat.set_shader_parameter("outline_color", Color(0.02, 0.025, 0.055, 1.0))
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		mi.extra_cull_margin = 1.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_meshes.append(mi)
 		var orig := mi.get_active_material(0)
 		var tex: Texture2D = null
@@ -125,7 +119,6 @@ func _collect_visuals(node: Node) -> void:
 		smat.set_shader_parameter("accent_color", CLASS_ACCENTS.get(enemy_type, Color("#38bdf8")))
 		smat.set_shader_parameter("hit_flash", 0.0)
 		smat.set_shader_parameter("burn_amount", 0.0)
-		smat.next_pass = _shared_outline_mat
 		mi.material_override = smat
 		_materials.append(smat)
 	for child in node.get_children():

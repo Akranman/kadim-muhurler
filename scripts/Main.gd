@@ -73,7 +73,7 @@ func _ready() -> void:
 	_vm_vp.transparent_bg = true
 	_vm_vp.own_world_3d = true
 	_vm_vp.msaa_3d = Viewport.MSAA_DISABLED
-	_vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	_vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	_vm_vp.handle_input_locally = false
 	_vm_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_vm_container.add_child(_vm_vp)
@@ -154,7 +154,7 @@ func _apply_quality(preset: String) -> void:
 	var label := arena.apply_quality_preset(preset, get_viewport(), _vm_vp)
 	hud.set_quality_label(label)
 	if state == "playing":
-		hud.show_banner("GRAFİK AYARI", label, "F3 ile Performans / Dengeli / Yüksek / Ultra arasında geçiş yap", Color("#7dd3fc"))
+		hud.show_banner("GRAFİK AYARI", label, "F3 ile Ultra Performans / Dengeli / Yüksek / Ultra arasında geçiş yap", Color("#7dd3fc"))
 
 
 func _cycle_quality() -> void:

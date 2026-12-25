@@ -145,6 +145,7 @@ var right_rig: Dictionary = {}
 var _bridge_sprite: Sprite3D
 var _glow_tex: GradientTexture2D
 var _ring_tex: GradientTexture2D
+var _crack_tex: ImageTexture
 
 var _sway := Vector2.ZERO
 var _bob_phase := 0.0
@@ -175,6 +176,7 @@ var right_spell_color: Variant = null
 func _ready() -> void:
 	_glow_tex = _create_glow_tex()
 	_ring_tex = _create_ring_tex()
+	_crack_tex = _create_voronoi_crack_tex()
 	_setup_lighting()
 
 	left_rig = _build_hand_rig(LEFT_HAND_SCENE, true)
@@ -209,8 +211,8 @@ func _setup_lighting() -> void:
 
 	var env := Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#4a5878")
-	env.ambient_light_energy = 0.55
+	env.ambient_light_color = Color("#566890")
+	env.ambient_light_energy = 0.72
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.0
 	env.glow_enabled = false
@@ -218,24 +220,64 @@ func _setup_lighting() -> void:
 	we.environment = env
 	add_child(we)
 
-	# Balanced key + cool astral rim + warm under-bounce so obsidian plates & gold cuffs pop
+	# Single key light + lifted cool astral ambient for fast GL Compatibility rendering
 	var key := DirectionalLight3D.new()
-	key.light_color = Color("#ffe0b8")
-	key.light_energy = 1.25
+	key.light_color = Color("#ffe2be")
+	key.light_energy = 1.35
 	key.look_at_from_position(Vector3(0.6, 1.1, 0.8), Vector3(0.0, -0.1, -0.35), Vector3.UP)
 	add_child(key)
 
-	var rim := DirectionalLight3D.new()
-	rim.light_color = Color("#6ea6ff")
-	rim.light_energy = 1.45
-	rim.look_at_from_position(Vector3(-0.9, 0.45, -0.6), Vector3(0.0, -0.1, -0.35), Vector3.UP)
-	add_child(rim)
 
-	var under_bounce := DirectionalLight3D.new()
-	under_bounce.light_color = Color("#ff8a3d")
-	under_bounce.light_energy = 0.65
-	under_bounce.look_at_from_position(Vector3(0.0, -0.9, 0.4), Vector3(0.0, 0.0, -0.35), Vector3.UP)
-	add_child(under_bounce)
+func _create_voronoi_crack_tex() -> ImageTexture:
+	const SIZE := 128
+	const CELLS := 5
+	var pts := PackedVector2Array()
+	pts.resize(CELLS * CELLS)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4041337
+	for cy in range(CELLS):
+		for cx in range(CELLS):
+			pts[cy * CELLS + cx] = Vector2(
+				(float(cx) + rng.randf_range(0.16, 0.84)) / float(CELLS),
+				(float(cy) + rng.randf_range(0.16, 0.84)) / float(CELLS)
+			)
+
+	var data := PackedByteArray()
+	data.resize(SIZE * SIZE)
+	var inv_size := 1.0 / float(SIZE)
+	var f_cells := float(CELLS)
+	for py in range(SIZE):
+		var v := (float(py) + 0.5) * inv_size
+		var cy := int(floor(v * f_cells)) % CELLS
+		var row_off := py * SIZE
+		for px in range(SIZE):
+			var u := (float(px) + 0.5) * inv_size
+			var cx := int(floor(u * f_cells)) % CELLS
+			var d1 := 99.0
+			var d2 := 99.0
+			for oy in range(-1, 2):
+				var ny := (cy + oy + CELLS) % CELLS
+				for ox in range(-1, 2):
+					var nx := (cx + ox + CELLS) % CELLS
+					var p := pts[ny * CELLS + nx]
+					var dx := absf(u - p.x)
+					if dx > 0.5:
+						dx = 1.0 - dx
+					var dy := absf(v - p.y)
+					if dy > 0.5:
+						dy = 1.0 - dy
+					var dd := dx * dx + dy * dy
+					if dd < d1:
+						d2 = d1
+						d1 = dd
+					elif dd < d2:
+						d2 = dd
+			var edge := clampf((sqrt(d2) - sqrt(d1)) * f_cells, 0.0, 1.0)
+			data[row_off + px] = int(roundf(edge * 255.0))
+
+	var img := Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_L8, data)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 func _create_glow_tex() -> GradientTexture2D:
@@ -317,6 +359,7 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	# Stylized Obsidian Gauntlet Shader + Comic Ink Contour Outline
 	var gauntlet_mat := ShaderMaterial.new()
 	gauntlet_mat.shader = SHADER_GAUNTLET
+	gauntlet_mat.set_shader_parameter("crack_tex", _crack_tex)
 	var default_pal: Dictionary = ELEMENT_PALETTES[1]
 	gauntlet_mat.set_shader_parameter("element_color", default_pal["color"])
 	gauntlet_mat.set_shader_parameter("element_core", default_pal["core"])
@@ -370,7 +413,7 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	# Stylized comic GPU flames licking tightly up behind the obsidian knuckles
 	var hand_flames := GPUParticles3D.new()
 	hand_flames.name = "HandFlamesGPU"
-	hand_flames.amount = 22
+	hand_flames.amount = 14
 	hand_flames.lifetime = 0.44
 	hand_flames.preprocess = 0.25
 	hand_flames.amount_ratio = 0.80
@@ -455,17 +498,10 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	seal_ring.material_override = ring_mat
 	anchor.add_child(seal_ring)
 
-	var palm_light := OmniLight3D.new()
-	palm_light.light_energy = 0.0
-	palm_light.omni_range = 1.4
-	palm_light.omni_attenuation = 1.8
-	palm_light.position = orb_group.position
-	anchor.add_child(palm_light)
-
-	# 24-particle GPU orbiting sparks per hand
+	# 12-particle GPU orbiting sparks per hand
 	var sparks := GPUParticles3D.new()
 	sparks.name = "PalmSparksGPU"
-	sparks.amount = 24
+	sparks.amount = 12
 	sparks.lifetime = 0.65
 	sparks.emitting = false
 	sparks.visibility_aabb = AABB(Vector3(-0.3, -0.3, -0.3), Vector3(0.6, 0.6, 0.6))
@@ -513,7 +549,6 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 		"halo_mat": halo_mat,
 		"seal_ring": seal_ring,
 		"ring_mat": ring_mat,
-		"palm_light": palm_light,
 		"sparks": sparks,
 		"spark_mat": smat,
 		"cur_emissive": default_pal["color"],
@@ -879,7 +914,6 @@ func _update_single_rig(
 
 	var core_mat: StandardMaterial3D = rig["core_mat"]
 	var halo_mat: StandardMaterial3D = rig["halo_mat"]
-	var palm_light: OmniLight3D = rig["palm_light"]
 	var sparks: GPUParticles3D = rig["sparks"]
 	var spark_mat: StandardMaterial3D = rig["spark_mat"]
 
@@ -889,8 +923,6 @@ func _update_single_rig(
 		halo_mat.albedo_color = Color(c.r, c.g, c.b, lerpf(halo_mat.albedo_color.a, 0.42, palpha))
 		(rig["orb_core"] as Sprite3D).scale = Vector3.ONE * 0.72
 		(rig["orb_halo"] as Sprite3D).scale = Vector3.ONE * 0.82
-		palm_light.light_color = c
-		palm_light.light_energy = lerpf(palm_light.light_energy, 0.72, palpha)
 		spark_mat.albedo_color = Color(c.r, c.g, c.b, 0.80)
 		sparks.emitting = true
 	elif spell_color != null:
@@ -900,12 +932,9 @@ func _update_single_rig(
 		halo_mat.albedo_color = Color(c.r, c.g, c.b, lerpf(halo_mat.albedo_color.a, 0.62, palpha))
 		(rig["orb_core"] as Sprite3D).scale = Vector3.ONE * pulse
 		(rig["orb_halo"] as Sprite3D).scale = Vector3.ONE * (pulse * 1.18)
-		palm_light.light_color = c
-		palm_light.light_energy = lerpf(palm_light.light_energy, 1.15 * pulse, palpha)
 		spark_mat.albedo_color = Color(c.r, c.g, c.b, 0.92)
 		sparks.emitting = true
 	else:
 		core_mat.albedo_color = Color(1, 1, 1, lerpf(core_mat.albedo_color.a, 0.0, palpha))
 		halo_mat.albedo_color = Color(1, 1, 1, lerpf(halo_mat.albedo_color.a, 0.0, palpha))
-		palm_light.light_energy = lerpf(palm_light.light_energy, 0.0, palpha)
 		sparks.emitting = false
