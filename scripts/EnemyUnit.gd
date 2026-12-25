@@ -30,7 +30,7 @@ var flash_timer := 0.0
 var _model: Node3D
 var _anim_player: AnimationPlayer
 var _meshes: Array[MeshInstance3D] = []
-var _materials: Array[StandardMaterial3D] = []
+var _materials: Array[ShaderMaterial] = []
 var _spawn_timer := 0.0
 var _death_timer := 0.0
 var _attack_cd := 0.8
@@ -90,19 +90,39 @@ func setup(eid: int, etype: String, cfg: Dictionary, scene: PackedScene, wave_sc
 			_play_clip(_run_clip)
 
 
+const SHADER_ENEMY := preload("res://shaders/astral_enemy.gdshader")
+const SHADER_OUTLINE := preload("res://shaders/ink_outline.gdshader")
+
+const CLASS_ACCENTS := {
+	"minion": Color("#38bdf8"),
+	"rogue": Color("#a855f7"),
+	"warrior": Color("#f59e0b"),
+	"mage": Color("#d946ef"),
+}
+
 func _collect_visuals(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		mi.extra_cull_margin = 1.0
 		_meshes.append(mi)
-		var mat := mi.get_active_material(0)
-		if mat is StandardMaterial3D:
-			var dup := mat.duplicate() as StandardMaterial3D
-			dup.emission_enabled = true
-			dup.emission = Color.BLACK
-			dup.emission_energy_multiplier = 0.0
-			mi.material_override = dup
-			_materials.append(dup)
+		var orig := mi.get_active_material(0)
+		var tex: Texture2D = null
+		if orig is StandardMaterial3D:
+			tex = (orig as StandardMaterial3D).albedo_texture
+		var smat := ShaderMaterial.new()
+		smat.shader = SHADER_ENEMY
+		if tex != null:
+			smat.set_shader_parameter("albedo_tex", tex)
+		smat.set_shader_parameter("accent_color", CLASS_ACCENTS.get(enemy_type, Color("#38bdf8")))
+		smat.set_shader_parameter("hit_flash", 0.0)
+		smat.set_shader_parameter("burn_amount", 0.0)
+		var out_mat := ShaderMaterial.new()
+		out_mat.shader = SHADER_OUTLINE
+		out_mat.set_shader_parameter("outline_width", 0.022)
+		out_mat.set_shader_parameter("outline_color", Color(0.02, 0.025, 0.055, 1.0))
+		smat.next_pass = out_mat
+		mi.material_override = smat
+		_materials.append(smat)
 	for child in node.get_children():
 		_collect_visuals(child)
 
@@ -193,19 +213,20 @@ func tick_ai(delta: float, player: PlayerController) -> bool:
 			global_position.y -= delta * 1.4
 		return _death_timer > 0.0
 
-	# Emissive hit flash / burn tint
+	# Shader hit flash / burn magma overlay
 	if flash_timer > 0.0:
 		flash_timer -= delta
 		for m in _materials:
-			m.emission = Color.WHITE
-			m.emission_energy_multiplier = 0.72
+			m.set_shader_parameter("hit_flash", 1.0)
+			m.set_shader_parameter("burn_amount", 0.0)
 	elif burn_timer > 0.0:
 		for m in _materials:
-			m.emission = Color("#f97316")
-			m.emission_energy_multiplier = 0.30
+			m.set_shader_parameter("hit_flash", 0.0)
+			m.set_shader_parameter("burn_amount", 0.85)
 	else:
 		for m in _materials:
-			m.emission_energy_multiplier = 0.0
+			m.set_shader_parameter("hit_flash", 0.0)
+			m.set_shader_parameter("burn_amount", 0.0)
 
 	if burn_timer > 0.0:
 		burn_timer -= delta

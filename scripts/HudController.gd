@@ -9,14 +9,14 @@ signal pause_clicked()
 signal upgrade_picked(upgrade_id: String)
 signal seal_chip_clicked(seal_id: int)
 
-const COL_BG := Color(0.06, 0.055, 0.048, 0.88)
-const COL_BG_SOLID := Color("#13110f")
-const COL_GOLD := Color("#d4a853")
-const COL_GOLD_BRIGHT := Color("#f2cf84")
-const COL_IVORY := Color("#f4efe6")
-const COL_MUTED := Color("#b5aa98")
-const COL_DIM := Color("#7d7365")
-const COL_BORDER := Color(0.95, 0.93, 0.90, 0.16)
+const COL_BG := Color(0.045, 0.06, 0.11, 0.86)
+const COL_BG_SOLID := Color("#0b1020")
+const COL_GOLD := Color("#d8b058")
+const COL_GOLD_BRIGHT := Color("#f6d98a")
+const COL_IVORY := Color("#f4f6fc")
+const COL_MUTED := Color("#b0bdd6")
+const COL_DIM := Color("#6f7e9c")
+const COL_BORDER := Color(0.70, 0.78, 0.96, 0.22)
 const COL_DANGER := Color("#ef4444")
 
 var _camera: Camera3D
@@ -164,11 +164,15 @@ func _build_hud() -> void:
 		Rect2(-1, 5, 2, 7),
 		Rect2(-2, -2, 4, 4),
 	]
-	for r in rects:
+	for idx in range(rects.size()):
+		var r: Rect2 = rects[idx]
 		var line := ColorRect.new()
 		line.position = r.position
 		line.size = r.size
-		line.color = SpellDefinitions.SEALS[0]["color"]
+		line.color = Color("#ff8a24") if idx == 4 else COL_GOLD_BRIGHT
+		if idx == 4:
+			line.pivot_offset = r.size * 0.5
+			line.rotation_degrees = 45.0
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ch.add_child(line)
 		_crosshair_lines.append(line)

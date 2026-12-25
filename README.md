@@ -1,11 +1,11 @@
-# Kadim Mühürler (Godot 4.3 — 3D FPS Büyü Kombinasyon Roguelike)
+# Kadim Mühürler (Godot 4.3 — Astral Obsidian & GPU Ultra Edition)
 
-El işaretleriyle 4 kadim mührü kombine edip temel büyüler oluşturduğunuz ve iki eldeki temel büyüleri birleştirip (**Süpernova**, **Fırtına Duvarı**, **Kara Fırtına** vb.) düşman dalgalarına karşı savaştığınız **Godot 4.3** tabanlı birinci şahıs roguelike prototipi.
+El işaretleriyle 4 kadim mührü kombine edip temel büyüler oluşturduğunuz ve iki eldeki temel büyüleri birleştirip (**Süpernova**, **Fırtına Duvarı**, **Kara Fırtına** vb.) düşman dalgalarına karşı savaştığınız **Godot 4.3 (`Forward+` Vulkan)** tabanlı birinci şahıs roguelike oyunu.
 
 ## Hemen Oyna (Windows `.exe` — Kurulumsuz)
 1. Bu deponun sağındaki **Releases** bölümünden `KadimMuhurler-Windows-x64.zip` dosyasını indir.
 2. Arşivi bir klasöre çıkar (`.exe` ve `.pck` dosyaları aynı klasörde kalmalı).
-3. `KadimMuhurler.exe` dosyasını çalıştır.
+3. `KadimMuhurler.exe` dosyasını çalıştır (`Forward+` Vulkan GPU Ultra etkin).
 
 ## Godot 4.3 ile Projeyi Aç ve Düzenle
 1. [Godot 4.3](https://godotengine.org/download/) sürümünü indir.
@@ -25,30 +25,24 @@ El işaretleriyle 4 kadim mührü kombine edip temel büyüler oluşturduğunuz 
 | `Tab` / `K` | Mühür Kitabı (Keşfedilen büyüler ve tarifler) |
 | `Esc` / `P` | Duraklat |
 
-## Büyü Sistemi (2 Aşamalı Kombinasyon)
-- **4 Kadim Mühür:** Kuvvet (`◈`), Alev (`▲`), Şok (`⚡`), Gölge (`◉`)
-- **1. Aşama — 10 Temel Büyü (Sol Tık + Sağ Tık):** `Kinetik Dalga`, `Ateş Topu`, `Zincir Yıldırım`, `Boşluk Küresi`, `Magma Mızrağı`, `Fırtına Çekici`, `Yerçekimi Ezmesi`, `Plazma Işını`, `Cehennem Tohumu`, `Gölge Kıvılcımı`.
-- **2. Aşama — Kombine Büyüler (`[F]`):** 12 özel imza kombo + tüm `10 × 10` çiftler için evrensel melez büyü birleştirici!
-
-## 3B Model Kaynakları (Kodla Model Üretilmemiştir)
-Bu projede kullanılan tüm eller, düşmanlar ve zindan yapıları hazır `.glb` dosyalarından yüklenir (`models/CREDITS.md`):
-- **Rigged 25 Kemikli Eller:** `@webxr-input-profiles/assets` (MIT)
-- **Animasyonlu İskelet Düşmanlar:** KayKit Character Pack: Skeletons 1.0 (CC0)
-- **Zindan Arenası Modelleri:** KayKit Dungeon Remastered 1.0 (CC0)
-
-## v0.2.0 Yenilikleri
-- **Kamera & Karakter Fiziği Düzeltmesi:** Menü yörünge kamerası oyuncu kamerasından tamamen ayrıldı (`MenuCamera3D`); fare çevrildiğinde kameranın dev daire çizip duvarlardan geçmesi çözüldü. `_head_pivot` yürüyüş salınımı, zıplama/iniş eğilmesi, yana adım yatması ve atılma (Dash) FOV tepkisi eklendi.
-- **Fizik Katmanları:** Arena (`1`), Oyuncu (`2`) ve Düşman (`4`) çarpışma katmanları ayrıldı; düşmanların oyuncuyu sertçe itmesi önlendi.
-- **Yenilenen El & Parmak Animasyonları:** Başparmak kıvrım ekseni düzeltildi, 2. mührün 0ms'de kaybolması yerine **İkili Mühür Tutuş + Rezonans Kavuşma (`0.54s`)** koreografisi, aktif büyü tutma avuç beşiği (`cradle`), `[Q]/[E]` tekli ve `[F]` çift elli patlama pozları, dönen mühür rün halkası ve hareket/dash el tepkileri eklendi.
-- **96m × 96m Büyük Çok Bölgeli Zindan Arenası:** `MultiMeshInstance3D` ile tek çizim çağrısında 576 zemin taşı, kemerli/pencereli duvarlar, sütunlu koridorlar, 16 meşale ve 12 uzak doğuş noktası.
-- **Kalın 3B Şerit Işınlar & Nişangâh Yakınsaması:** `PRIMITIVE_TRIANGLE_STRIP` çift katmanlı yıldırım/plazma şeritleri ve 65m raycast nişangâh yakınsaması.
+## v0.3.0 Yenilikleri — Astral Obsidian & GPU Ultra
+- **Obsidyen & Altın Bileklikli Büyücü Eldivenleri (`shaders/obsidian_gauntlet.gdshader`):** 25 kemikli WebXR elleri; kalınlığı yükseltilmiş fırçalanmış altın bilek manşeti, Voronoi lav çatlakları, önkol enerji kanalları, çizgi roman mürekkep dış hattı (`ink_outline.gdshader`) ve **`GPUParticles3D` stilize el alevleri** (`hand_flame.gdshader`) ile tamamen yenilendi. Seçilen mühre göre lav/enerji rengi dinamik olarak değişir.
+- **Astral Tapınak & Devasa Zemin Dönüşüm Çemberi (`shaders/astral_sanctuary_stone.gdshader`):** 96m × 96m arena, `ss.png` stilinden esinlenilerek gece laciverti-arduaz taşlara ve altın mimari şeritlere büründürüldü. Merkezde parlayan altıgen yıldızlı transmutasyon çemberi, kuzey/güney ekseninde 12 kollu ışıklı gül pencere mandalası (`mandala_window.gdshader`), mavi sancaklar ve **4 adet yüzen kehribar tapınak kristali** (`crystal_sanctum.glb`, `sanctum_crystal.gdshader`, ikiz beyaz yörünge halkaları + gölge atan kehribar ışık + 120 GPU kıvılcım) eklendi.
+- **Astral Obsidyen Düşmanlar (`shaders/astral_enemy.gdshader`):** Tüm iskelet sınıfları parlak gece-laciverti obsidyen zırh, sınıf renginde parlayan rün damarları ve mürekkep dış hat ile yeniden stilize edildi.
+- **Tam GPU `Forward+` Vulkan Hattı:** `SDFGI`, `SSAO`, `SSIL`, `SSR`, `Volumetric Fog` + 4 diyagonal tanrı ışını `SpotLight3D`, `4096×4096` yumuşak gölgeler, `4× MSAA` + `TAA` + `FXAA`, HDR Bloom, `16×` anizotropik filtreleme ve `1.200+` GPU tabanlı yıldız tozu parçacığı.
+- **Colab GPU Ultra 3B Fabrikası (`tools/colab/Kadim_Muhurler_3D_GPU_Factory.ipynb`):** `ss.png` referans alınarak üretilen 3 konsept çizim (`gauntlet_hand_concept.png`, `astral_guardian_concept.png`, `sanctum_altar_concept.png`) Drive `inputs/` klasörüne yüklendi; defter varsayılan `ENABLE_TEXTURE_PAINT = True`, `OCTREE_RESOLUTION = 384`, `NUM_INFERENCE_STEPS = 50`, `TARGET_FACES = 24000` ve hazır `PRESET_ASSET` seçimiyle güncellendi.
 
 ## Google Colab GPU 3B Model & Animasyon Fabrikası (Yol 1)
-Yeni özel düşmanlar, eldiven/el modelleri veya zindan eşyalarını GPU'da üretip doğrudan oyuna aktarmak için:
-1. `tools/colab/Kadim_Muhurler_3D_GPU_Factory.ipynb` defterini Google Colab'da aç (`T4 GPU` seç).
-2. Hücreleri çalıştırarak `Hunyuan3D-2mini` + **Headless Blender 4.2** ile Godot uyumlu, iskelet/animasyon bağlı `.glb` dosyalarını Google Drive'daki `KadimMuhurler-3D-Factory/exports/` klasörüne üret.
-3. Yeni modelleri projeye çekmek için:
+1. Google Colab'da `Kadim_Muhurler_3D_GPU_Factory.ipynb` defterini aç (**T4 / L4 / A100 GPU** seç).
+2. Hücre 3'te `PRESET_ASSET` seç (`obsidian_gauntlet_left`, `obsidian_gauntlet_right`, `astral_guardian`, `sanctum_crystal_altar`) ve hücreleri sırayla çalıştır.
+3. Yeni `.glb` modellerini projeye çekmek için:
    ```bash
    python tools/sync_drive_models.py --local-drive-dir "G:/My Drive/KadimMuhurler-3D-Factory/exports" --import-godot
    ```
-   (veya bulutta `python tools/sync_drive_models.py --use-gdrive-cli --import-godot`).
+
+## 3B Model Kaynakları (Kodla Model Üretilmemiştir)
+Tüm eller, düşmanlar, zindan yapıları ve tapınak kristalleri hazır `.glb` dosyalarından yüklenir (`models/CREDITS.md`):
+- **Rigged 25 Kemikli Eller:** `@webxr-input-profiles/assets` (MIT)
+- **Animasyonlu İskelet Düşmanlar:** KayKit Character Pack: Skeletons 1.0 (CC0)
+- **Zindan Arenası Modelleri:** KayKit Dungeon Remastered 1.0 (CC0)
+- **Tapınak Kristali:** Kenney Tower Defense Kit (`crystal_sanctum.glb`, CC0)

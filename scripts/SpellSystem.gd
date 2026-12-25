@@ -63,6 +63,7 @@ func reset_spells() -> void:
 	if _hands != null:
 		_hands.set_pending_seals(null, null)
 		_hands.set_held_spells(null, null)
+		_hands.set_selected_seal(1)
 	_emit_state()
 
 
@@ -71,6 +72,8 @@ func select_seal(seal_id: int) -> void:
 	if next == active_seal:
 		return
 	active_seal = next
+	if _hands != null:
+		_hands.set_selected_seal(active_seal)
 	if _sound != null:
 		_sound.play("seal_select")
 	_emit_state()

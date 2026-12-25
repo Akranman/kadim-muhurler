@@ -43,10 +43,10 @@ func _ready() -> void:
 	menu_camera.fov = 56.0
 	menu_camera.near = 0.1
 	menu_camera.far = 240.0
-	menu_camera.position = Vector3(0.0, 8.5, 24.0)
+	menu_camera.position = Vector3(0.0, 9.5, 26.0)
 	menu_camera.current = true
 	add_child(menu_camera)
-	menu_camera.look_at(Vector3(0.0, 2.0, 0.0), Vector3.UP)
+	menu_camera.look_at(Vector3(0.0, 3.0, -4.0), Vector3.UP)
 	player.camera.current = false
 
 	enemies = EnemyManager.new()
@@ -68,6 +68,8 @@ func _ready() -> void:
 	var vm_vp := SubViewport.new()
 	vm_vp.transparent_bg = true
 	vm_vp.own_world_3d = true
+	vm_vp.msaa_3d = Viewport.MSAA_4X
+	vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	vm_vp.handle_input_locally = false
 	vm_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_vm_container.add_child(vm_vp)
@@ -311,9 +313,9 @@ func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 	if state == "menu":
 		menu_angle += dt * 0.14
-		var cam_pos := Vector3(sin(menu_angle) * 24.0, 8.5, cos(menu_angle) * 24.0)
+		var cam_pos := Vector3(sin(menu_angle) * 26.0, 9.5, cos(menu_angle) * 26.0)
 		menu_camera.global_position = cam_pos
-		menu_camera.look_at(Vector3(0.0, 2.0, 0.0), Vector3.UP)
+		menu_camera.look_at(Vector3(0.0, 3.0, -4.0), Vector3.UP)
 		return
 
 	if state != "playing":

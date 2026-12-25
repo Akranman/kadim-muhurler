@@ -4,6 +4,10 @@ extends Node3D
 const LEFT_HAND_SCENE := preload("res://models/hands/left.glb")
 const RIGHT_HAND_SCENE := preload("res://models/hands/right.glb")
 
+const SHADER_GAUNTLET := preload("res://shaders/obsidian_gauntlet.gdshader")
+const SHADER_OUTLINE := preload("res://shaders/ink_outline.gdshader")
+const SHADER_FLAME := preload("res://shaders/hand_flame.gdshader")
+
 const FINGERS := ["index-finger", "middle-finger", "ring-finger", "pinky-finger"]
 
 const SIGN_SNAP_DUR := 0.18
@@ -12,16 +16,24 @@ const SYNTH_HOLD_SPLIT := 0.28
 const CAST_SINGLE_DUR := 0.34
 const FUSION_DUR := 0.48
 
+# Element palettes matching ss.png molten orange-gold fire by default
+const ELEMENT_PALETTES := {
+	0: {"color": Color("#38bdf8"), "core": Color("#bae6fd"), "mid": Color("#0ea5e9"), "edge": Color("#1d4ed8")}, # KUVVET
+	1: {"color": Color("#ff6a12"), "core": Color("#ffe47a"), "mid": Color("#ff6e0c"), "edge": Color("#c21f04")}, # ALEV (ss.png default)
+	2: {"color": Color("#facc15"), "core": Color("#fef9c3"), "mid": Color("#f59e0b"), "edge": Color("#b45309")}, # ŞOK
+	3: {"color": Color("#a855f7"), "core": Color("#99f6e4"), "mid": Color("#7c3aed"), "edge": Color("#3b0764")}, # GÖLGE
+}
+
 const SEAL_POSES := {
 	"idle": {
 		"wrist_offset": Vector3.ZERO,
 		"wrist_rot": Vector3.ZERO,
 		"fingers": {
-			"thumb": [0.10, 0.12, 0.10],
-			"index-finger": [0.18, 0.22, 0.14],
-			"middle-finger": [0.22, 0.26, 0.16],
-			"ring-finger": [0.28, 0.32, 0.20],
-			"pinky-finger": [0.34, 0.36, 0.22],
+			"thumb": [0.16, 0.20, 0.14],
+			"index-finger": [0.24, 0.28, 0.18],
+			"middle-finger": [0.28, 0.32, 0.20],
+			"ring-finger": [0.34, 0.38, 0.24],
+			"pinky-finger": [0.40, 0.42, 0.26],
 		},
 		"spread": {"index-finger": 0.04, "middle-finger": 0.0, "ring-finger": -0.04, "pinky-finger": -0.08},
 	},
@@ -91,7 +103,6 @@ const SEAL_POSES := {
 		"spread": {"index-finger": 0.14, "middle-finger": 0.03, "ring-finger": -0.08, "pinky-finger": -0.18},
 	},
 	"cast_release": {
-		# Open-palm blast projection for [Q] / [E]
 		"wrist_offset": Vector3(0.01, 0.035, -0.09),
 		"wrist_rot": Vector3(-0.52, 0.04, -0.06),
 		"fingers": {
@@ -104,7 +115,6 @@ const SEAL_POSES := {
 		"spread": {"index-finger": 0.22, "middle-finger": 0.05, "ring-finger": -0.10, "pinky-finger": -0.24},
 	},
 	"fusion_charge": {
-		# Inward cupped compression during first 36% of [F]
 		"wrist_offset": Vector3(0.11, 0.04, -0.03),
 		"wrist_rot": Vector3(-0.26, 0.28, 0.44),
 		"fingers": {
@@ -117,9 +127,8 @@ const SEAL_POSES := {
 		"spread": {"index-finger": 0.12, "middle-finger": 0.02, "ring-finger": -0.06, "pinky-finger": -0.14},
 	},
 	"fusion_blast": {
-		# Twin-hand flared open projection during remaining 64% of [F]
-		"wrist_offset": Vector3(0.08, 0.045, -0.13),
-		"wrist_rot": Vector3(-0.56, 0.08, 0.12),
+		"wrist_offset": Vector3(0.08, 0.045, -0.09),
+		"wrist_rot": Vector3(-0.20, 0.08, 0.12),
 		"fingers": {
 			"thumb": [-0.12, -0.08, -0.04],
 			"index-finger": [-0.12, -0.08, -0.04],
@@ -156,6 +165,7 @@ var _cast_right_timer := 0.0
 var _fusion_timer := 0.0
 var _fusion_color := Color("#f2cf84")
 
+var _selected_seal_id := 1
 var left_seal_pose: Variant = "idle"
 var right_seal_pose: Variant = "idle"
 var left_spell_color: Variant = null
@@ -191,7 +201,7 @@ func _ready() -> void:
 func _setup_lighting() -> void:
 	var cam := Camera3D.new()
 	cam.name = "ViewmodelCamera"
-	cam.fov = 50.0
+	cam.fov = 52.0
 	cam.near = 0.01
 	cam.far = 5.0
 	cam.current = true
@@ -199,25 +209,37 @@ func _setup_lighting() -> void:
 
 	var env := Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#dfd3c3")
-	env.ambient_light_energy = 0.98
+	env.ambient_light_color = Color("#4a5878")
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+	env.glow_enabled = true
+	env.glow_intensity = 0.34
+	env.glow_strength = 0.82
+	env.glow_hdr_threshold = 1.45
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
+	# Balanced key + cool astral rim + warm under-bounce so obsidian plates & gold cuffs pop
 	var key := DirectionalLight3D.new()
-	key.light_color = Color("#ffe7c2")
-	key.light_energy = 1.72
-	key.position = Vector3(0.6, 1.1, 0.8)
-	key.look_at_from_position(key.position, Vector3(0.0, -0.1, -0.35), Vector3.UP)
+	key.light_color = Color("#ffe0b8")
+	key.light_energy = 1.25
+	key.look_at_from_position(Vector3(0.6, 1.1, 0.8), Vector3(0.0, -0.1, -0.35), Vector3.UP)
 	add_child(key)
 
 	var rim := DirectionalLight3D.new()
-	rim.light_color = Color("#7cc4ff")
-	rim.light_energy = 0.92
-	rim.position = Vector3(-0.9, 0.4, -0.6)
-	rim.look_at_from_position(rim.position, Vector3(0.0, -0.1, -0.35), Vector3.UP)
+	rim.light_color = Color("#6ea6ff")
+	rim.light_energy = 1.45
+	rim.look_at_from_position(Vector3(-0.9, 0.45, -0.6), Vector3(0.0, -0.1, -0.35), Vector3.UP)
 	add_child(rim)
+
+	var under_bounce := DirectionalLight3D.new()
+	under_bounce.light_color = Color("#ff8a3d")
+	under_bounce.light_energy = 0.65
+	under_bounce.look_at_from_position(Vector3(0.0, -0.9, 0.4), Vector3(0.0, 0.0, -0.35), Vector3.UP)
+	add_child(under_bounce)
 
 
 func _create_glow_tex() -> GradientTexture2D:
@@ -277,7 +299,8 @@ func _collect_meshes(root: Node, out_list: Array[MeshInstance3D]) -> void:
 func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	var sign_val := -1.0 if is_left else 1.0
 	var anchor := Node3D.new()
-	var base_pos := Vector3(sign_val * 0.205, -0.15, -0.35)
+	# Prominent lower-left / lower-right framing displaying both gold wrist cuff & obsidian fist
+	var base_pos := Vector3(sign_val * 0.22, -0.162, -0.35)
 	anchor.position = base_pos
 
 	var pivot := Node3D.new()
@@ -285,31 +308,36 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 
 	var model_root := scene.instantiate() as Node3D
 
-	# Upright symmetrical FPS framing using orthonormal Basis (zero negative scale)
-	var dir_fingers := Vector3(-sign_val * 0.14, 0.86, -0.49).normalized()
+	var dir_fingers := Vector3(-sign_val * 0.16, 0.85, -0.50).normalized()
 	var y_axis := -dir_fingers
-	var dir_palm := Vector3(-sign_val * 0.62, 0.24, -0.74).normalized()
+	var dir_palm := Vector3(-sign_val * 0.62, 0.26, -0.74).normalized()
 	var x_raw := dir_palm if is_left else -dir_palm
 	var x_axis := (x_raw - y_axis * x_raw.dot(y_axis)).normalized()
 	var z_axis := x_axis.cross(y_axis).normalized()
-	model_root.transform.basis = Basis(x_axis, y_axis, z_axis).scaled(Vector3.ONE * 1.24)
+	model_root.transform.basis = Basis(x_axis, y_axis, z_axis).scaled(Vector3.ONE * 1.32)
 
 	pivot.add_child(model_root)
 
-	var skin_mat := StandardMaterial3D.new()
-	skin_mat.albedo_color = Color("#d8a282")
-	skin_mat.roughness = 0.54
-	skin_mat.metallic = 0.08
-	skin_mat.emission_enabled = true
-	skin_mat.emission = Color.BLACK
-	skin_mat.emission_energy_multiplier = 0.0
+	# Stylized Obsidian Gauntlet Shader + Comic Ink Contour Outline
+	var gauntlet_mat := ShaderMaterial.new()
+	gauntlet_mat.shader = SHADER_GAUNTLET
+	var default_pal: Dictionary = ELEMENT_PALETTES[1]
+	gauntlet_mat.set_shader_parameter("element_color", default_pal["color"])
+	gauntlet_mat.set_shader_parameter("element_core", default_pal["core"])
+	gauntlet_mat.set_shader_parameter("glow_strength", 1.55)
+
+	var outline_mat := ShaderMaterial.new()
+	outline_mat.shader = SHADER_OUTLINE
+	outline_mat.set_shader_parameter("outline_width", 0.0022)
+	outline_mat.set_shader_parameter("outline_color", Color(0.02, 0.025, 0.055, 1.0))
+	gauntlet_mat.next_pass = outline_mat
 
 	var meshes: Array[MeshInstance3D] = []
 	_collect_meshes(model_root, meshes)
 	for m in meshes:
 		m.extra_cull_margin = 2.0
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		m.material_override = skin_mat
+		m.material_override = gauntlet_mat
 
 	var skel := _find_first_of_type(model_root, "Skeleton3D") as Skeleton3D
 	var bone_idx: Dictionary = {}
@@ -343,7 +371,52 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 				if g_rest.has(p_name) and g_rest.has(c_name):
 					local_rest[c_name] = (g_rest[p_name] as Transform3D).affine_inverse() * (g_rest[c_name] as Transform3D)
 
-	# Held spell palm orb (additive radial sprites + light + orbiting sparks)
+	# Stylized comic GPU flames licking tightly up behind the obsidian knuckles
+	var hand_flames := GPUParticles3D.new()
+	hand_flames.name = "HandFlamesGPU"
+	hand_flames.amount = 22
+	hand_flames.lifetime = 0.44
+	hand_flames.preprocess = 0.25
+	hand_flames.amount_ratio = 0.80
+	hand_flames.emitting = true
+	hand_flames.local_coords = true
+	hand_flames.position = Vector3(-sign_val * 0.018, 0.088, -0.052)
+	hand_flames.visibility_aabb = AABB(Vector3(-0.3, -0.2, -0.3), Vector3(0.6, 0.6, 0.6))
+
+	var fp_mat := ParticleProcessMaterial.new()
+	fp_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	fp_mat.emission_box_extents = Vector3(0.032, 0.010, 0.014)
+	fp_mat.direction = Vector3(-sign_val * 0.08, 1.0, -0.14)
+	fp_mat.spread = 20.0
+	fp_mat.initial_velocity_min = 0.12
+	fp_mat.initial_velocity_max = 0.24
+	fp_mat.gravity = Vector3(0.0, 0.22, 0.0)
+	fp_mat.scale_min = 0.72
+	fp_mat.scale_max = 1.24
+	var fgrad := Gradient.new()
+	fgrad.set_offset(0, 0.0)
+	fgrad.set_color(0, Color(1, 1, 1, 0.96))
+	fgrad.add_point(0.65, Color(1, 1, 1, 0.82))
+	fgrad.set_offset(fgrad.get_point_count() - 1, 1.0)
+	fgrad.set_color(fgrad.get_point_count() - 1, Color(1, 1, 1, 0.0))
+	var fcurve := GradientTexture1D.new()
+	fcurve.gradient = fgrad
+	fp_mat.color_ramp = fcurve
+	hand_flames.process_material = fp_mat
+
+	var flame_shader_mat := ShaderMaterial.new()
+	flame_shader_mat.shader = SHADER_FLAME
+	flame_shader_mat.set_shader_parameter("core_color", default_pal["core"])
+	flame_shader_mat.set_shader_parameter("mid_color", default_pal["mid"])
+	flame_shader_mat.set_shader_parameter("edge_color", default_pal["edge"])
+	flame_shader_mat.set_shader_parameter("emission_boost", 1.06)
+	var fquad := QuadMesh.new()
+	fquad.size = Vector2(0.068, 0.086)
+	fquad.material = flame_shader_mat
+	hand_flames.draw_pass_1 = fquad
+	pivot.add_child(hand_flames)
+
+	# Held spell palm orb (additive radial sprites + light + GPU sparks)
 	var orb_group := Node3D.new()
 	orb_group.position = Vector3(-sign_val * 0.036, 0.112, -0.025)
 	anchor.add_child(orb_group)
@@ -359,14 +432,14 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 
 	var orb_core := Sprite3D.new()
 	orb_core.texture = _glow_tex
-	orb_core.pixel_size = 0.00078
+	orb_core.pixel_size = 0.00072
 	orb_core.material_override = core_mat
 	orb_group.add_child(orb_core)
 
 	var halo_mat := core_mat.duplicate() as StandardMaterial3D
 	var orb_halo := Sprite3D.new()
 	orb_halo.texture = _glow_tex
-	orb_halo.pixel_size = 0.00168
+	orb_halo.pixel_size = 0.00155
 	orb_halo.material_override = halo_mat
 	orb_group.add_child(orb_halo)
 
@@ -381,29 +454,35 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var seal_ring := Sprite3D.new()
 	seal_ring.texture = _ring_tex
-	seal_ring.pixel_size = 0.0014
+	seal_ring.pixel_size = 0.00145
 	seal_ring.position = Vector3(-sign_val * 0.03, 0.10, -0.055)
 	seal_ring.material_override = ring_mat
 	anchor.add_child(seal_ring)
 
 	var palm_light := OmniLight3D.new()
 	palm_light.light_energy = 0.0
-	palm_light.omni_range = 1.5
+	palm_light.omni_range = 1.4
 	palm_light.omni_attenuation = 1.8
 	palm_light.position = orb_group.position
 	anchor.add_child(palm_light)
 
-	var sparks := CPUParticles3D.new()
-	sparks.amount = 16
+	# Upgraded 64-particle GPU orbiting sparks
+	var sparks := GPUParticles3D.new()
+	sparks.name = "PalmSparksGPU"
+	sparks.amount = 64
 	sparks.lifetime = 0.65
 	sparks.emitting = false
-	sparks.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	sparks.emission_sphere_radius = 0.048
-	sparks.gravity = Vector3.ZERO
-	sparks.orbit_velocity_min = 0.65
-	sparks.orbit_velocity_max = 1.35
-	sparks.initial_velocity_min = 0.02
-	sparks.initial_velocity_max = 0.075
+	sparks.visibility_aabb = AABB(Vector3(-0.3, -0.3, -0.3), Vector3(0.6, 0.6, 0.6))
+	var sp_pmat := ParticleProcessMaterial.new()
+	sp_pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	sp_pmat.emission_sphere_radius = 0.048
+	sp_pmat.gravity = Vector3.ZERO
+	sp_pmat.orbit_velocity_min = 0.65
+	sp_pmat.orbit_velocity_max = 1.45
+	sp_pmat.initial_velocity_min = 0.03
+	sp_pmat.initial_velocity_max = 0.09
+	sp_pmat.color = default_pal["core"]
+	sparks.process_material = sp_pmat
 	var smat := StandardMaterial3D.new()
 	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -412,9 +491,9 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	smat.albedo_texture = _glow_tex
 	smat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var squad := QuadMesh.new()
-	squad.size = Vector2(0.024, 0.024)
+	squad.size = Vector2(0.020, 0.020)
 	squad.material = smat
-	sparks.mesh = squad
+	sparks.draw_pass_1 = squad
 	orb_group.add_child(sparks)
 
 	return {
@@ -429,7 +508,9 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 		"local_rest": local_rest,
 		"cur_delta": cur_delta,
 		"chains": chains,
-		"skin_mat": skin_mat,
+		"gauntlet_mat": gauntlet_mat,
+		"hand_flames": hand_flames,
+		"flame_mat": flame_shader_mat,
 		"orb_core": orb_core,
 		"core_mat": core_mat,
 		"orb_halo": orb_halo,
@@ -439,8 +520,9 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 		"palm_light": palm_light,
 		"sparks": sparks,
 		"spark_mat": smat,
-		"cur_emissive": Color.BLACK,
-		"emissive_power": 0.0,
+		"cur_emissive": default_pal["color"],
+		"cur_core": default_pal["core"],
+		"emissive_power": 2.4,
 	}
 
 
@@ -448,6 +530,10 @@ func get_bone_count(is_left: bool) -> int:
 	var rig := left_rig if is_left else right_rig
 	var skel: Skeleton3D = rig.get("skeleton")
 	return skel.get_bone_count() if skel != null else 0
+
+
+func set_selected_seal(seal_id: int) -> void:
+	_selected_seal_id = posmod(seal_id, 4)
 
 
 func add_look_sway(rel: Vector2) -> void:
@@ -473,9 +559,8 @@ func set_held_spells(left_spell: Variant, right_spell: Variant) -> void:
 	right_spell_color = right_spell["color"] if right_spell != null else null
 
 
-func trigger_hand_sign(side: String, _seal_id: int) -> void:
-	if _synthesis_timer <= 0.0:
-		pass
+func trigger_hand_sign(side: String, seal_id: int) -> void:
+	_selected_seal_id = posmod(seal_id, 4)
 	if side == "left":
 		_sign_left_timer = SIGN_SNAP_DUR
 	else:
@@ -607,7 +692,6 @@ func _update_single_rig(
 		var fingers_dict: Dictionary = pose["fingers"]
 		var spread_dict: Dictionary = pose["spread"]
 
-		# Thumb curl across palm: compound X + Y + Z rotation tailored to left/right GLB rest axes
 		var thumb_angles: Array = fingers_dict["thumb"]
 		var thumb_names := ["thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal"]
 		var thumb_spread := 0.16 * sign_val if (pose_key is int and pose_key == 0) else (0.22 * sign_val if (pose_key is int and pose_key == 3) else -0.06 * sign_val)
@@ -637,7 +721,6 @@ func _update_single_rig(
 					var tgt := Quaternion.from_euler(Vector3(-f_ang, sp if i == 0 else 0.0, 0.0))
 					cur_delta[bn] = (cur_delta[bn] as Quaternion).slerp(tgt, alpha)
 
-		# Forward Kinematics evaluation top-down from wrist (since GLB bones are flat parent=-1)
 		var g_pose: Dictionary = {"wrist": rig["g_rest"]["wrist"]}
 		var bone_idx: Dictionary = rig["bone_idx"]
 		var local_rest: Dictionary = rig["local_rest"]
@@ -662,7 +745,6 @@ func _update_single_rig(
 				skel.set_bone_pose_position(idx, gp.origin)
 				skel.set_bone_pose_rotation(idx, gp.basis.get_rotation_quaternion())
 
-	# Procedural anchor motion
 	var bp: Vector3 = rig["base_pos"]
 	var woff: Vector3 = pose["wrist_offset"]
 	var wrot: Vector3 = pose["wrist_rot"]
@@ -685,7 +767,6 @@ func _update_single_rig(
 		ty -= 0.018
 		rx += 0.16
 
-	# Snappy mudra sign wind-up & pop
 	if sign_timer > 0.0:
 		var snorm := 1.0 - sign_timer / SIGN_SNAP_DUR
 		if snorm < 0.35:
@@ -698,7 +779,6 @@ func _update_single_rig(
 			tz -= 0.025 * pop
 			rz += sign_val * 0.18 * pop
 
-	# Stage 2 of Dual-Seal Synthesis: Resonance Clasp sweep inward
 	if _synthesis_timer > 0.0:
 		var elapsed := SYNTH_TOTAL_DUR - _synthesis_timer
 		if elapsed >= SYNTH_HOLD_SPLIT:
@@ -708,7 +788,6 @@ func _update_single_rig(
 			ty += 0.048 * p
 			rz += sign_val * 0.38 * p
 
-	# Expressive Single Cast [Q]/[E]: pull-back wind-up -> forward blast thrust
 	if cast_timer > 0.0:
 		var norm := 1.0 - cast_timer / CAST_SINGLE_DUR
 		if norm < 0.25:
@@ -721,7 +800,6 @@ func _update_single_rig(
 			ty += 0.045 * push
 			rx -= 0.44 * push
 
-	# Expressive Two-Hand Fusion Cast [F]: inward compression -> twin blast release
 	if _fusion_timer > 0.0:
 		var norm := 1.0 - _fusion_timer / FUSION_DUR
 		if norm < 0.36:
@@ -734,8 +812,8 @@ func _update_single_rig(
 			var push := sin(((norm - 0.36) / 0.64) * PI)
 			tx = lerpf(tx, sign_val * 0.085, push)
 			ty += 0.052 * push
-			tz -= 0.185 * push
-			rx -= 0.46 * push
+			tz -= 0.11 * push
+			rx -= 0.14 * push
 
 	var anchor: Node3D = rig["anchor"]
 	var pivot: Node3D = rig["pivot"]
@@ -743,26 +821,54 @@ func _update_single_rig(
 	anchor.position = anchor.position.lerp(Vector3(tx, ty, tz), palpha)
 	pivot.rotation = pivot.rotation.lerp(Vector3(rx, ry, rz), palpha)
 
-	# Emissive glow, spinning seal rune ring, & palm spell orb
-	var active_col: Variant = null
-	var target_power := 0.0
+	# Drive obsidian gauntlet shader veins, gold rim, and GPU flames from active pose/seal
 	var showing_seal := pose_key is int
-	if showing_seal:
-		active_col = SpellDefinitions.SEALS[int(pose_key)]["color"]
-		target_power = 0.38
-	elif pose_key is String and (pose_key == "fusion_charge" or pose_key == "fusion_blast"):
-		active_col = _fusion_color
-		target_power = 0.46
-	elif spell_color != null:
-		active_col = spell_color
-		target_power = 0.28 + sin(_time * 5.2) * 0.06
+	var pal: Dictionary = ELEMENT_PALETTES.get(_selected_seal_id, ELEMENT_PALETTES[1])
+	var target_col: Color = pal["color"]
+	var target_core: Color = pal["core"]
+	var flame_mid: Color = pal["mid"]
+	var flame_edge: Color = pal["edge"]
+	var target_power := 1.45
+	var flame_ratio := 0.72
 
+	if showing_seal:
+		var seal_pal: Dictionary = ELEMENT_PALETTES.get(int(pose_key), ELEMENT_PALETTES[1])
+		target_col = seal_pal["color"]
+		target_core = seal_pal["core"]
+		flame_mid = seal_pal["mid"]
+		flame_edge = seal_pal["edge"]
+		target_power = 1.95
+		flame_ratio = 1.0
+	elif pose_key is String and (pose_key == "fusion_charge" or pose_key == "fusion_blast"):
+		target_col = _fusion_color
+		target_core = Color(1.0, 0.96, 0.78)
+		flame_mid = _fusion_color
+		flame_edge = _fusion_color.darkened(0.45)
+		target_power = 2.35
+		flame_ratio = 1.0
+	elif spell_color != null:
+		target_col = spell_color
+		target_core = (spell_color as Color).lightened(0.55)
+		flame_mid = spell_color
+		flame_edge = (spell_color as Color).darkened(0.45)
+		target_power = 1.85 + sin(_time * 5.2) * 0.18
+		flame_ratio = 0.92
+
+	rig["cur_emissive"] = (rig["cur_emissive"] as Color).lerp(target_col, palpha)
+	rig["cur_core"] = (rig["cur_core"] as Color).lerp(target_core, palpha)
 	rig["emissive_power"] = lerpf(rig["emissive_power"], target_power, palpha)
-	if active_col != null:
-		rig["cur_emissive"] = (rig["cur_emissive"] as Color).lerp(active_col, palpha)
-	var smat: StandardMaterial3D = rig["skin_mat"]
-	smat.emission = rig["cur_emissive"]
-	smat.emission_energy_multiplier = rig["emissive_power"]
+
+	var gmat: ShaderMaterial = rig["gauntlet_mat"]
+	gmat.set_shader_parameter("element_color", rig["cur_emissive"])
+	gmat.set_shader_parameter("element_core", rig["cur_core"])
+	gmat.set_shader_parameter("glow_strength", rig["emissive_power"])
+
+	var hand_flames: GPUParticles3D = rig["hand_flames"]
+	hand_flames.amount_ratio = lerpf(hand_flames.amount_ratio, flame_ratio, palpha)
+	var fmat: ShaderMaterial = rig["flame_mat"]
+	fmat.set_shader_parameter("core_color", rig["cur_core"])
+	fmat.set_shader_parameter("mid_color", flame_mid)
+	fmat.set_shader_parameter("edge_color", flame_edge)
 
 	var seal_ring: Sprite3D = rig["seal_ring"]
 	var ring_mat: StandardMaterial3D = rig["ring_mat"]
@@ -778,28 +884,28 @@ func _update_single_rig(
 	var core_mat: StandardMaterial3D = rig["core_mat"]
 	var halo_mat: StandardMaterial3D = rig["halo_mat"]
 	var palm_light: OmniLight3D = rig["palm_light"]
-	var sparks: CPUParticles3D = rig["sparks"]
+	var sparks: GPUParticles3D = rig["sparks"]
 	var spark_mat: StandardMaterial3D = rig["spark_mat"]
 
 	if showing_seal:
 		var c: Color = SpellDefinitions.SEALS[int(pose_key)]["color"]
-		core_mat.albedo_color = Color(1.0, 1.0, 1.0, lerpf(core_mat.albedo_color.a, 0.35, palpha))
-		halo_mat.albedo_color = Color(c.r, c.g, c.b, lerpf(halo_mat.albedo_color.a, 0.45, palpha))
+		core_mat.albedo_color = Color(1.0, 1.0, 1.0, lerpf(core_mat.albedo_color.a, 0.32, palpha))
+		halo_mat.albedo_color = Color(c.r, c.g, c.b, lerpf(halo_mat.albedo_color.a, 0.42, palpha))
 		(rig["orb_core"] as Sprite3D).scale = Vector3.ONE * 0.72
 		(rig["orb_halo"] as Sprite3D).scale = Vector3.ONE * 0.82
 		palm_light.light_color = c
-		palm_light.light_energy = lerpf(palm_light.light_energy, 0.85, palpha)
-		spark_mat.albedo_color = Color(c.r, c.g, c.b, 0.75)
+		palm_light.light_energy = lerpf(palm_light.light_energy, 0.72, palpha)
+		spark_mat.albedo_color = Color(c.r, c.g, c.b, 0.80)
 		sparks.emitting = true
 	elif spell_color != null:
 		var c: Color = spell_color
 		var pulse := 1.0 + sin(_time * 7.4 + (0.0 if is_left else 1.7)) * 0.14
-		core_mat.albedo_color = Color(1.0, 1.0, 1.0, lerpf(core_mat.albedo_color.a, 0.92, palpha))
-		halo_mat.albedo_color = Color(c.r, c.g, c.b, lerpf(halo_mat.albedo_color.a, 0.65, palpha))
+		core_mat.albedo_color = Color(1.0, 1.0, 1.0, lerpf(core_mat.albedo_color.a, 0.88, palpha))
+		halo_mat.albedo_color = Color(c.r, c.g, c.b, lerpf(halo_mat.albedo_color.a, 0.62, palpha))
 		(rig["orb_core"] as Sprite3D).scale = Vector3.ONE * pulse
 		(rig["orb_halo"] as Sprite3D).scale = Vector3.ONE * (pulse * 1.18)
 		palm_light.light_color = c
-		palm_light.light_energy = lerpf(palm_light.light_energy, 1.45 * pulse, palpha)
+		palm_light.light_energy = lerpf(palm_light.light_energy, 1.15 * pulse, palpha)
 		spark_mat.albedo_color = Color(c.r, c.g, c.b, 0.92)
 		sparks.emitting = true
 	else:
