@@ -26,6 +26,22 @@ El işaretleriyle 4 kadim mührü kombine edip temel büyüler oluşturduğunuz 
 | `Tab` / `K` | Mühür Kitabı (Keşfedilen büyüler, reaksiyonlar ve tarifler) |
 | `Esc` / `P` | Duraklat |
 
+## v0.7.0 10 Benzersiz Büyü, Çift Fazlı Füzyon & Canlı Tarif Sistemi
+- **10 Farklı Fiziksel Mekanik (`scripts/SpellSystem.gd`, `scripts/SpellDefinitions.gd`):** Tüm temel büyüler birbirinin kopyası olmaktan çıkarıldı:
+  - `Kinetik Dalga`: Düşman büyüsünü yansıtan geniş şok duvarı (`deflect_bolts_in_box`) + saldırı iptali.
+  - `Ateş Topu`: Eğri (parabolik) yerçekimli bomba → dikey ateş sütunu + `4.5s` yanan lav havuzu (`spell_zone.gdshader`).
+  - `Zincir Yıldırım`: Çatallı çoklu yıldırım + düşmanları birbirine bağlayan `0.65s` canlı elektrik bağı.
+  - `Boşluk Küresi`: Arenada yürüyerek düşmanları sürükleyen kara delik + eğik yörünge halkası + zemin girdabı.
+  - `Magma Mızrağı`: `74 m/s` prosedürel 3B mızrak (`ImmediateMesh`) + delici hat + havada kalan kor izi.
+  - `Fırtına Çekici`: Nişan alınan zeminde dönen şimşek sigili → `18m` gökten inen yıldırım sütunu (`spell_pillar.gdshader`) + havaya fırlatma.
+  - `Yerçekimi Ezmesi`: Çift fazlı (`0.48s` havaya kaldırma → `-22 m/s` yere çarpma) + `%65` yavaşlatma.
+  - `Plazma Işını`: Çift ters dönen sarmal (helix) şeritli `1.15s` takip eden ışın.
+  - `Cehennem Tohumu`: Yapışan kızıl kafes + çeken bağlar + ölünce yakındaki düşmana bulaşma (`contagion`).
+  - `Gölge Kıvılcımı`: Yanlardan kavisli `S` çizerek dalan 5 prosedürel gölge hançeri.
+- **4 Farklı Hızlı Atış (`Q`/`E` boş el):** `KUVVET` (kısa menzil itme/yansıtma), `ALEV` (eğri kor), `ŞOK` (anında hitscan şok), `GÖLGE` (çeken kanca).
+- **Çift Fazlı Füzyon & İmza Şovları:** Modüler birleşimler `[A delivery] + [B payload]` çalıştırır; `Güneş Meteoru` gökten çapraz iner, `Süpernova` vakumlayıp havaya kaldırır ve lav krateri açar.
+- **Canlı Tarif Önizlemesi & Düşman Göstergeleri (`scripts/HudController.gd`):** Tek el mühürlendiğinde karşı kanatta **`RMB → <Büyü>` / `LMB → <Büyü>`** önizlemesi görünür; hasarlı/işaretli düşmanların üstünde havuzlanmış (`16` slot) can ve element işaret çubukları çıkar. Eldeki büyüler türe göre görsel olarak farklılaşır (`HandsViewModel.gd`).
+
 ## v0.6.0 Karakter, El Görünürlüğü & Savaş/Büyü Sistemi Sıfırdan Yeniden Tasarımı
 - **Hero-Stage 3/4 El Pozları & Tam Parmak Okunabilirliği (`scripts/HandsViewModel.gd`):** Tüm 9 el pozu `_make_hand_basis` ile `det > 0` garantili 3/4 kamera açısına taşındı; parmaklar artık üst üste binmeden ve alevler tarafından kapatılmadan net seçiliyor (`KUVVET`: 5 parmak açık avuç + cyan rün halkası, `ALEV`: dik 2 parmak kılıç mührü + kemik takipli parmak ucu alevi, `ŞOK`: çapraz boynuz çatalı + `index-tip ↔ pinky-tip` canlı yıldırım arkı, `GÖLGE`: avuç içi karanlık vakum küresi). Kompakt el alevleri mühür sırasında `amount_ratio=0.20` ile kısılıyor.
 - **Sıfırdan Savaş, Reaksiyon & Akış Sistemi (`scripts/SpellSystem.gd`, `scripts/SpellDefinitions.gd`):** Gerçek 3B hacimsel küre (`shaders/spell_orb.gdshader`) ve yatay hilal şok dalgası (`shaders/spell_wave.gdshader`), **`Q`/`E` Hızlı Mühür Kıvılcımı** (`0.28s`), **`0.14s` Füzyon Giriş Tamponu**, 4 **Element Reaksiyonu** (`AŞIRI YÜK!`, `PARÇALANMA!`, `TUTULMA!`, `ARK FIRTINA!`), **`Kadim Akış`** kombo çarpanı (`1.0× → 1.65×`) ve öldürmede **%35 Dash bekleme iadesi** eklendi.

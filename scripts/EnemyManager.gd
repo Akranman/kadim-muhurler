@@ -127,7 +127,37 @@ func _spawn_mage_bolt(origin: Vector3, target_pos: Vector3, dmg: float) -> void:
 	add_child(sprite)
 	sprite.global_position = origin
 	var dir := (target_pos - origin).normalized()
-	_bolts.append({"sprite": sprite, "vel": dir * 11.5, "dmg": dmg, "age": 0.0})
+	_bolts.append({"sprite": sprite, "mat": mat, "vel": dir * 11.5, "dmg": dmg, "age": 0.0, "friendly": false})
+
+
+func deflect_bolts_in_box(center: Vector3, fwd: Vector3, half_w: float, half_len: float, new_color: Color) -> int:
+	var f := Vector3(fwd.x, 0.0, fwd.z)
+	f = Vector3.FORWARD if f.length_squared() < 0.0001 else f.normalized()
+	var right_v := f.cross(Vector3.UP).normalized()
+	var deflected := 0
+	for b in _bolts:
+		if bool(b.get("friendly", false)):
+			continue
+		var sp: Sprite3D = b["sprite"]
+		if not is_instance_valid(sp):
+			continue
+		var rel := sp.global_position - center
+		rel.y = 0.0
+		if absf(rel.dot(f)) <= half_len and absf(rel.dot(right_v)) <= half_w:
+			b["friendly"] = true
+			b["age"] = 0.0
+			b["dmg"] = 48.0
+			var mat: StandardMaterial3D = b.get("mat")
+			if mat != null:
+				mat.albedo_color = new_color.lightened(0.25)
+			sp.pixel_size = 0.018
+			var tgt := find_nearest(sp.global_position, 28.0)
+			var rdir := f
+			if tgt != null:
+				rdir = (tgt.global_position + Vector3(0.0, 1.1, 0.0) - sp.global_position).normalized()
+			b["vel"] = rdir * 26.0
+			deflected += 1
+	return deflected
 
 
 func get_alive() -> Array[EnemyUnit]:
@@ -174,10 +204,38 @@ func tick_enemies(delta: float, player: PlayerController) -> void:
 	for i in range(_bolts.size() - 1, -1, -1):
 		var b: Dictionary = _bolts[i]
 		var sp: Sprite3D = b["sprite"]
+		if not is_instance_valid(sp):
+			_bolts.remove_at(i)
+			continue
 		b["age"] = float(b["age"]) + delta
 		sp.global_position += (b["vel"] as Vector3) * delta
-		var hit_p := sp.global_position.distance_to(p_pos) < 0.95
 		var out := float(b["age"]) > 5.0 or absf(sp.global_position.x) > DungeonArena.ARENA_HALF_SIZE or absf(sp.global_position.z) > DungeonArena.ARENA_HALF_SIZE or sp.global_position.y < 0.1
+		if bool(b.get("friendly", false)):
+			var hit_e: EnemyUnit = null
+			for e in get_alive():
+				var ec := e.global_position + Vector3(0.0, 1.05, 0.0)
+				if sp.global_position.distance_to(ec) <= e.radius + 0.85:
+					hit_e = e
+					break
+			if hit_e != null:
+				var pdir := (b["vel"] as Vector3).normalized()
+				pdir.y = 0.0
+				hit_e.apply_damage(float(b["dmg"]), {
+					"is_crit": true,
+					"color": Color("#7dd3fc"),
+					"knockback_dir": pdir.normalized() if pdir.length_squared() > 0.001 else Vector3.FORWARD,
+					"knockback_strength": 16.0,
+					"pop_up": true,
+				})
+				sp.queue_free()
+				_bolts.remove_at(i)
+				continue
+			elif out:
+				sp.queue_free()
+				_bolts.remove_at(i)
+			continue
+
+		var hit_p := sp.global_position.distance_to(p_pos) < 0.95
 		if hit_p:
 			player.take_damage(float(b["dmg"]))
 			sp.queue_free()

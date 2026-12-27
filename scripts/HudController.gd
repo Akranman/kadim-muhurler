@@ -65,11 +65,13 @@ var _right_wing_lbl: Label
 var _right_wing_tag: Label
 var _fusion_pill: PanelContainer
 var _fusion_pill_lbl: Label
+var _fusion_sub_lbl: Label
 
 var _seal_buttons: Array[Button] = []
 var _top_action_buttons: Array[Button] = []
 
 var _dmg_container: Control
+var _enemy_bars: Array[Dictionary] = []
 var _floating_nums: Array[Dictionary] = []
 var _banner_timer := 0.0
 var _hitmarker_timer := 0.0
@@ -257,20 +259,55 @@ func _build_hud() -> void:
 	# Fusion Ready Pill below crosshair (hidden unless both hands hold spells!)
 	_fusion_pill = PanelContainer.new()
 	_fusion_pill.set_anchors_preset(Control.PRESET_CENTER)
-	_fusion_pill.offset_left = -128
-	_fusion_pill.offset_right = 128
+	_fusion_pill.offset_left = -160
+	_fusion_pill.offset_right = 160
 	_fusion_pill.offset_top = 42
-	_fusion_pill.offset_bottom = 68
+	_fusion_pill.offset_bottom = 82
 	_fusion_pill.visible = false
 	_fusion_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_fusion_pill.add_theme_stylebox_override("panel", _make_style(Color(0.24, 0.17, 0.06, 0.88), COL_GOLD_BRIGHT, 2, 10, 12, 3))
+	_fusion_pill.add_theme_stylebox_override("panel", _make_style(Color(0.24, 0.17, 0.06, 0.90), COL_GOLD_BRIGHT, 2, 10, 12, 3))
 	_hud_root.add_child(_fusion_pill)
+	var fpv := VBoxContainer.new()
+	fpv.add_theme_constant_override("separation", 0)
+	fpv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fusion_pill.add_child(fpv)
 	_fusion_pill_lbl = Label.new()
 	_fusion_pill_lbl.text = "[F] BİRLEŞTİR"
 	_fusion_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_fusion_pill_lbl.add_theme_font_size_override("font_size", 13)
+	_fusion_pill_lbl.add_theme_font_size_override("font_size", 12)
 	_fusion_pill_lbl.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
-	_fusion_pill.add_child(_fusion_pill_lbl)
+	fpv.add_child(_fusion_pill_lbl)
+	_fusion_sub_lbl = Label.new()
+	_fusion_sub_lbl.text = ""
+	_fusion_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fusion_sub_lbl.add_theme_font_size_override("font_size", 10)
+	_fusion_sub_lbl.add_theme_color_override("font_color", COL_IVORY)
+	fpv.add_child(_fusion_sub_lbl)
+
+	# Pooled 16 floating enemy HP bars + elemental mark badges
+	for _idx in range(16):
+		var root_e := VBoxContainer.new()
+		root_e.visible = false
+		root_e.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root_e.add_theme_constant_override("separation", 1)
+		root_e.custom_minimum_size = Vector2(58, 0)
+		var marks_lbl := Label.new()
+		marks_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		marks_lbl.add_theme_font_size_override("font_size", 11)
+		marks_lbl.add_theme_color_override("font_shadow_color", Color.BLACK)
+		marks_lbl.add_theme_constant_override("shadow_offset_x", 1)
+		marks_lbl.add_theme_constant_override("shadow_offset_y", 1)
+		root_e.add_child(marks_lbl)
+		var hp_p := ProgressBar.new()
+		hp_p.show_percentage = false
+		hp_p.custom_minimum_size = Vector2(56, 5)
+		hp_p.max_value = 100.0
+		hp_p.value = 100.0
+		hp_p.add_theme_stylebox_override("background", _make_style(Color(0.02, 0.02, 0.05, 0.78), Color(1, 1, 1, 0.16), 1, 2, 0, 0))
+		hp_p.add_theme_stylebox_override("fill", _make_style(Color("#ef4444"), Color.TRANSPARENT, 0, 2, 0, 0))
+		root_e.add_child(hp_p)
+		_dmg_container.add_child(root_e)
+		_enemy_bars.append({"root": root_e, "marks": marks_lbl, "bar": hp_p})
 
 	# Top MarginContainer
 	var top_margin := MarginContainer.new()
@@ -527,7 +564,7 @@ func _build_start_overlay() -> void:
 	v.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "Her elin farklı parmak mührünü okunaklı biçimde birleştir, element reaksiyonları ve Kadim Akış kombolarıyla düşman dalgalarını parçala! (v0.6.0 · Godot 4.3)"
+	sub.text = "10 benzersiz fiziksel büyü, canlı tarif önizlemesi ve çift fazlı füzyonlarla düşman dalgalarını parçala! (v0.7.0 · Godot 4.3)"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.add_theme_font_size_override("font_size", 14)
@@ -809,8 +846,8 @@ func render_grimoire(discovered_base: Dictionary, discovered_fusions: Dictionary
 		var pv := VBoxContainer.new()
 		p.add_child(pv)
 		var l1 := Label.new()
-		l1.text = "%s  [%s + %s]" % [sp["name"], sa, sb]
-		l1.add_theme_font_size_override("font_size", 13)
+		l1.text = "%s  [%s + %s] · %s" % [sp["name"], sa, sb, String(sp.get("archetype", ""))]
+		l1.add_theme_font_size_override("font_size", 12)
 		l1.add_theme_color_override("font_color", sp["color"])
 		pv.add_child(l1)
 		var l2 := Label.new()
@@ -841,7 +878,7 @@ func render_grimoire(discovered_base: Dictionary, discovered_fusions: Dictionary
 		var pv := VBoxContainer.new()
 		p.add_child(pv)
 		var l1 := Label.new()
-		l1.text = f["name"] if found else "??? (Keşfedilmedi)"
+		l1.text = ("%s · %s" % [f["name"], String(f.get("combo_tag", ""))]) if found else "??? (Keşfedilmedi)"
 		l1.add_theme_font_size_override("font_size", 13)
 		l1.add_theme_color_override("font_color", f["color"] if found else COL_MUTED)
 		pv.add_child(l1)
@@ -937,10 +974,11 @@ func update_spell_state(st: Dictionary) -> void:
 	var pr: Variant = st["pending_right_seal"]
 	var ls: Variant = st["left_spell"]
 	var rs: Variant = st["right_spell"]
+	var prev: Variant = st.get("preview_spell", null)
 
 	# Left diegetic wing beside crosshair
 	if ls != null:
-		_left_wing_tag.text = "[Q] ATEŞLE"
+		_left_wing_tag.text = "[Q] ATEŞLE · %s" % String(ls.get("archetype", ""))
 		_left_wing_tag.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
 		_left_wing_lbl.text = ls["name"]
 		_left_wing_lbl.add_theme_color_override("font_color", ls["color"])
@@ -949,19 +987,25 @@ func update_spell_state(st: Dictionary) -> void:
 		var s := SpellDefinitions.SEALS[int(pl)]
 		_left_wing_tag.text = "SOL MÜHÜR"
 		_left_wing_tag.add_theme_color_override("font_color", s["color"])
-		_left_wing_lbl.text = "%s %s" % [s["symbol"], s["name"]]
+		_left_wing_lbl.text = String(s["name"])
 		_left_wing_lbl.add_theme_color_override("font_color", COL_IVORY)
 		_left_wing.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.07, 0.13, 0.80), s["color"], 1, 8, 10, 4))
+	elif pr != null and prev != null:
+		_left_wing_tag.text = String(prev.get("archetype", "TARİF ÖNİZLEME"))
+		_left_wing_tag.add_theme_color_override("font_color", prev["color"])
+		_left_wing_lbl.text = "LMB > %s" % prev["name"]
+		_left_wing_lbl.add_theme_color_override("font_color", prev["color"])
+		_left_wing.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.07, 0.13, 0.72), prev["color"], 1, 8, 10, 4))
 	else:
 		_left_wing_tag.text = "SOL [LMB]"
 		_left_wing_tag.add_theme_color_override("font_color", COL_DIM)
-		_left_wing_lbl.text = "[Q] Kıvılcım"
+		_left_wing_lbl.text = "[Q] Hızlı Atış"
 		_left_wing_lbl.add_theme_color_override("font_color", COL_MUTED)
 		_left_wing.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.055, 0.10, 0.50), COL_BORDER, 1, 8, 10, 4))
 
 	# Right diegetic wing beside crosshair
 	if rs != null:
-		_right_wing_tag.text = "[E] ATEŞLE"
+		_right_wing_tag.text = "[E] ATEŞLE · %s" % String(rs.get("archetype", ""))
 		_right_wing_tag.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
 		_right_wing_lbl.text = rs["name"]
 		_right_wing_lbl.add_theme_color_override("font_color", rs["color"])
@@ -970,13 +1014,19 @@ func update_spell_state(st: Dictionary) -> void:
 		var s := SpellDefinitions.SEALS[int(pr)]
 		_right_wing_tag.text = "SAĞ MÜHÜR"
 		_right_wing_tag.add_theme_color_override("font_color", s["color"])
-		_right_wing_lbl.text = "%s %s" % [s["symbol"], s["name"]]
+		_right_wing_lbl.text = String(s["name"])
 		_right_wing_lbl.add_theme_color_override("font_color", COL_IVORY)
 		_right_wing.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.07, 0.13, 0.80), s["color"], 1, 8, 10, 4))
+	elif pl != null and prev != null:
+		_right_wing_tag.text = String(prev.get("archetype", "TARİF ÖNİZLEME"))
+		_right_wing_tag.add_theme_color_override("font_color", prev["color"])
+		_right_wing_lbl.text = "RMB > %s" % prev["name"]
+		_right_wing_lbl.add_theme_color_override("font_color", prev["color"])
+		_right_wing.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.07, 0.13, 0.72), prev["color"], 1, 8, 10, 4))
 	else:
 		_right_wing_tag.text = "SAĞ [RMB]"
 		_right_wing_tag.add_theme_color_override("font_color", COL_DIM)
-		_right_wing_lbl.text = "[E] Kıvılcım"
+		_right_wing_lbl.text = "[E] Hızlı Atış"
 		_right_wing_lbl.add_theme_color_override("font_color", COL_MUTED)
 		_right_wing.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.055, 0.10, 0.50), COL_BORDER, 1, 8, 10, 4))
 
@@ -984,10 +1034,66 @@ func update_spell_state(st: Dictionary) -> void:
 	_fusion_ready = (pf != null)
 	if pf != null:
 		_fusion_pill_lbl.text = "[F] BİRLEŞTİR · %s" % pf["name"]
+		if _fusion_sub_lbl != null:
+			_fusion_sub_lbl.text = String(pf.get("combo_tag", ""))
 		_fusion_pill.add_theme_stylebox_override("panel", _make_style(Color(0.24, 0.16, 0.06, 0.92), pf["color"], 2, 10, 14, 4))
 		_fusion_pill.visible = true
 	else:
 		_fusion_pill.visible = false
+
+
+func update_enemy_indicators(alive_enemies: Array) -> void:
+	var used := 0
+	if _camera != null:
+		var cam_pos := _camera.global_position
+		for raw_e in alive_enemies:
+			if used >= _enemy_bars.size():
+				break
+			var e := raw_e as EnemyUnit
+			if e == null or not is_instance_valid(e) or not e.alive:
+				continue
+			var marks: Array[String] = e.get_active_marks()
+			var winding := e.is_winding_up()
+			var damaged := e.hp < e.max_hp - 0.1
+			if not (damaged or marks.size() > 0 or winding):
+				continue
+			var head_pos := e.global_position + Vector3(0.0, 2.35, 0.0)
+			if cam_pos.distance_to(head_pos) > 38.0 or _camera.is_position_behind(head_pos):
+				continue
+			var slot: Dictionary = _enemy_bars[used]
+			used += 1
+			var root_e: VBoxContainer = slot["root"]
+			var m_lbl: Label = slot["marks"]
+			var bar: ProgressBar = slot["bar"]
+			var sp := _camera.unproject_position(head_pos)
+			root_e.position = sp + Vector2(-29.0, -22.0)
+			root_e.visible = true
+			bar.value = clampf((e.hp / maxf(1.0, e.max_hp)) * 100.0, 0.0, 100.0)
+			var badges: Array[String] = []
+			if winding:
+				badges.append("!")
+			for mk in marks:
+				match mk:
+					"force":
+						badges.append("KUV")
+					"flame":
+						badges.append("ALV")
+					"shock":
+						badges.append("ŞOK")
+					"shadow":
+						badges.append("GÖL")
+			m_lbl.text = " ".join(badges)
+			if winding:
+				m_lbl.add_theme_color_override("font_color", Color("#ef4444"))
+			elif marks.size() > 0:
+				var first_mk := marks[0]
+				var mc := Color("#38bdf8") if first_mk == "force" else (Color("#f97316") if first_mk == "flame" else (Color("#facc15") if first_mk == "shock" else Color("#2dd4bf")))
+				m_lbl.add_theme_color_override("font_color", mc)
+			else:
+				m_lbl.add_theme_color_override("font_color", COL_IVORY)
+
+	for i in range(used, _enemy_bars.size()):
+		(_enemy_bars[i]["root"] as Control).visible = false
 
 
 func show_banner(tier: String, title: String, desc: String, color: Color) -> void:

@@ -29,6 +29,9 @@ var stun_timer := 0.0
 var slow_factor := 0.0
 var slow_timer := 0.0
 var flash_timer := 0.0
+var levitate_timer := 0.0
+var levitate_target_y := 0.0
+var levitate_center := Vector3.ZERO
 
 const WINDUP_DUR := 0.32
 
@@ -237,6 +240,42 @@ func consume_reaction(incoming_elem: String) -> String:
 	return ""
 
 
+func apply_levitate(dur: float, target_y: float, center: Vector3) -> void:
+	if not alive or dur <= 0.0:
+		return
+	levitate_timer = maxf(levitate_timer, dur)
+	levitate_target_y = target_y
+	levitate_center = center
+	_windup_timer = 0.0
+	stun_timer = maxf(stun_timer, dur)
+
+
+func slam_down(down_vel: float = -22.0) -> void:
+	levitate_timer = 0.0
+	velocity.y = down_vel
+
+
+func interrupt_windup() -> void:
+	_windup_timer = 0.0
+
+
+func is_winding_up() -> bool:
+	return _windup_timer > 0.0
+
+
+func get_active_marks() -> Array[String]:
+	var marks: Array[String] = []
+	if force_timer > 0.0:
+		marks.append("force")
+	if burn_timer > 0.0:
+		marks.append("flame")
+	if shock_timer > 0.0:
+		marks.append("shock")
+	if void_timer > 0.0:
+		marks.append("shadow")
+	return marks
+
+
 func apply_damage(amount: float, opts: Dictionary = {}) -> void:
 	if not alive or amount <= 0.0:
 		return
@@ -383,6 +422,20 @@ func tick_ai(delta: float, player: PlayerController) -> bool:
 		_attack_anim_timer = 0.65
 		if _attack_clip != "":
 			_play_clip(_attack_clip, 0.1)
+
+	if levitate_timer > 0.0:
+		levitate_timer = maxf(0.0, levitate_timer - delta)
+		var to_wc := levitate_center - global_position
+		to_wc.y = 0.0
+		if to_wc.length() > 0.25:
+			var pull_step := minf(to_wc.length(), 6.0 * delta)
+			global_position += to_wc.normalized() * pull_step
+		global_position.y = lerpf(global_position.y, levitate_target_y, 1.0 - exp(-9.0 * delta))
+		velocity = Vector3.ZERO
+		knock_vel *= exp(-12.0 * delta)
+		global_position.x = clampf(global_position.x, -DungeonArena.PLAYABLE_LIMIT, DungeonArena.PLAYABLE_LIMIT)
+		global_position.z = clampf(global_position.z, -DungeonArena.PLAYABLE_LIMIT, DungeonArena.PLAYABLE_LIMIT)
+		return true
 
 	var prev_kb := knock_vel.length()
 	velocity.x = move_vec.x + knock_vel.x

@@ -363,6 +363,7 @@ func _process(delta: float) -> void:
 
 	hands.update_hands(dt, player.get_move_speed(), player.get_vertical_velocity(), player.is_dashing())
 	hud.update_vitals(player.hp, player.max_hp, player.get_dash_ready_ratio())
+	hud.update_enemy_indicators(enemies.get_alive())
 
 	if wave_breather > 0.0:
 		wave_breather -= dt

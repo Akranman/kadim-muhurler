@@ -217,6 +217,8 @@ var left_spell_color: Variant = null
 var right_spell_color: Variant = null
 var left_spell_mode := 0.0
 var right_spell_mode := 0.0
+var left_spell_delivery := ""
+var right_spell_delivery := ""
 
 
 func _ready() -> void:
@@ -695,14 +697,16 @@ func set_pending_seals(left_seal: Variant, right_seal: Variant) -> void:
 func set_held_spells(left_spell: Variant, right_spell: Variant) -> void:
 	left_spell_color = left_spell["color"] if left_spell != null else null
 	right_spell_color = right_spell["color"] if right_spell != null else null
-	left_spell_mode = _delivery_to_orb_mode(String(left_spell.get("delivery", "projectile"))) if left_spell != null else 0.0
-	right_spell_mode = _delivery_to_orb_mode(String(right_spell.get("delivery", "projectile"))) if right_spell != null else 0.0
+	left_spell_delivery = String(left_spell.get("delivery", "")) if left_spell != null else ""
+	right_spell_delivery = String(right_spell.get("delivery", "")) if right_spell != null else ""
+	left_spell_mode = _delivery_to_orb_mode(left_spell_delivery) if left_spell != null else 0.0
+	right_spell_mode = _delivery_to_orb_mode(right_spell_delivery) if right_spell != null else 0.0
 
 
 func _delivery_to_orb_mode(delivery: String) -> float:
-	if delivery in ["vortex", "crush", "seed", "supernova"]:
+	if delivery in ["vortex", "travelling_vortex", "crush", "seed", "supernova"]:
 		return 1.0
-	if delivery in ["wave", "chain", "hammer", "homing"]:
+	if delivery in ["wave", "chain", "hammer", "sky_hammer", "gravity_crush", "homing", "swarm"]:
 		return 2.0
 	return 0.0
 
@@ -794,8 +798,8 @@ func update_hands(delta: float, move_speed: float, vertical_vel: float = 0.0, is
 	var left_eff: Variant = _resolve_effective_pose(true)
 	var right_eff: Variant = _resolve_effective_pose(false)
 
-	_update_single_rig(left_rig, left_eff, left_spell_color, left_spell_mode, delta, move_speed, _sign_left_timer, _cast_left_timer, _cast_left_delivery, is_dashing)
-	_update_single_rig(right_rig, right_eff, right_spell_color, right_spell_mode, delta, move_speed, _sign_right_timer, _cast_right_timer, _cast_right_delivery, is_dashing)
+	_update_single_rig(left_rig, left_eff, left_spell_color, left_spell_mode, delta, move_speed, _sign_left_timer, _cast_left_timer, _cast_left_delivery, is_dashing, left_spell_delivery)
+	_update_single_rig(right_rig, right_eff, right_spell_color, right_spell_mode, delta, move_speed, _sign_right_timer, _cast_right_timer, _cast_right_delivery, is_dashing, right_spell_delivery)
 
 	# Dual-palm live energy tether during synthesis & fusion charge!
 	var l_palm := _bone_local_to_vm(left_rig, "middle-finger-metacarpal")
@@ -839,7 +843,8 @@ func _update_single_rig(
 	sign_timer: float,
 	cast_timer: float,
 	cast_delivery: String,
-	is_dashing: bool
+	is_dashing: bool,
+	held_delivery: String = ""
 ) -> void:
 	if rig.is_empty():
 		return
@@ -973,6 +978,30 @@ func _update_single_rig(
 			tz -= 0.11 * hold
 			tx += sin(_time * 48.0) * 0.005 * hold
 			ty += cos(_time * 52.0) * 0.005 * hold
+		elif cast_delivery == "sky_hammer":
+			if norm < 0.35:
+				var up_t := sin((norm / 0.35) * PI * 0.5)
+				ty += 0.085 * up_t
+				prx += 0.24 * up_t
+			else:
+				var slam := sin(((norm - 0.35) / 0.65) * PI)
+				ty -= 0.068 * slam
+				tz -= 0.075 * slam
+				prx -= 0.42 * slam
+		elif cast_delivery == "gravity_crush":
+			if norm < 0.45:
+				var lift := sin((norm / 0.45) * PI * 0.5)
+				ty += 0.072 * lift
+				prx -= 0.14 * lift
+			else:
+				var crush := sin(((norm - 0.45) / 0.55) * PI)
+				ty -= 0.082 * crush
+				prx -= 0.36 * crush
+		elif cast_delivery == "lance":
+			var thrust := sin(norm * PI)
+			tz -= 0.19 * thrust
+			ty += 0.015 * thrust
+			prx -= 0.08 * thrust
 		else:
 			if norm < 0.22:
 				var wu := sin((norm / 0.22) * PI * 0.5)
@@ -1130,7 +1159,7 @@ func _update_single_rig(
 			orb_mat.set_shader_parameter("mode", 1.0)
 			orb_mat.set_shader_parameter("intensity", 1.35)
 	elif spell_color != null:
-		# Holding a forged base spell: swirling 3D volumetric orb nestled clearly above palm-up cradle!
+		# Holding a forged base spell: visually distinct VFX per archetype!
 		var c: Color = spell_color
 		var pulse := 0.95 + sin(_time * 6.8 + (0.0 if is_left else 1.7)) * 0.10
 		spell_orb.visible = true
@@ -1143,14 +1172,53 @@ func _update_single_rig(
 
 		seal_ring.visible = true
 		seal_ring.position = palm_up_pos + Vector3(0.0, -0.004, -0.006)
-		seal_ring.scale = Vector3.ONE * (0.72 * pulse)
-		seal_ring.rotation.z += delta * 1.9 * sign_val
+		seal_ring.scale = Vector3.ONE * (0.76 * pulse)
 		ring_mat.set_shader_parameter("primary_color", c)
 		ring_mat.set_shader_parameter("accent_color", c.lightened(0.6))
-		ring_mat.set_shader_parameter("emission_boost", 0.95)
+		ring_mat.set_shader_parameter("emission_boost", 0.98)
+
+		if held_delivery in ["sky_hammer", "gravity_crush"]:
+			# Horizontal orbiting storm anvil / gravity halo
+			seal_ring.rotation.x = deg_to_rad(68.0)
+			seal_ring.rotation.z += delta * 2.5 * sign_val
+			ring_mat.set_shader_parameter("spin_speed", 2.0)
+			arc_mesh.clear_surfaces()
+		elif held_delivery in ["travelling_vortex", "seed"]:
+			# Dark singularity with fast swirling halo
+			seal_ring.rotation.x = deg_to_rad(28.0)
+			seal_ring.rotation.z += delta * 3.8 * sign_val
+			ring_mat.set_shader_parameter("spin_speed", 2.8)
+			orb_mat.set_shader_parameter("mode", 1.0)
+			arc_mesh.clear_surfaces()
+		elif held_delivery == "chain":
+			# Live crackling electric arc leaping between index-tip and pinky-tip above orb!
+			seal_ring.rotation.x = 0.0
+			seal_ring.rotation.z += delta * 2.2 * sign_val
+			ring_mat.set_shader_parameter("spin_speed", 1.6)
+			var idx_tip := _bone_local_to_vm(rig, "index-finger-tip")
+			var pnk_tip := _bone_local_to_vm(rig, "pinky-finger-tip")
+			arc_mi.visible = true
+			(rig["arc_mat"] as StandardMaterial3D).albedo_color = Color("#fef08a")
+			_draw_lightning_ribbon(arc_mesh, idx_tip + Vector3(0.0, 0.026, 0.0), pnk_tip + Vector3(0.0, 0.026, 0.0), 0.0062, 8, 0.013, 0.2 if is_left else 2.8)
+		elif held_delivery == "lance":
+			# Glowing vertical molten spear-spire rising directly out of palm!
+			seal_ring.rotation.x = deg_to_rad(68.0)
+			seal_ring.rotation.z += delta * 2.0 * sign_val
+			ring_mat.set_shader_parameter("spin_speed", 1.4)
+			arc_mi.visible = true
+			(rig["arc_mat"] as StandardMaterial3D).albedo_color = Color("#fef08a")
+			_draw_lightning_ribbon(arc_mesh, palm_up_pos + Vector3(0.0, -0.01, 0.0), palm_up_pos + Vector3(0.0, 0.125, -0.01), 0.0055, 6, 0.0018, 0.0)
+		else:
+			seal_ring.rotation.x = 0.0
+			seal_ring.rotation.z += delta * 1.9 * sign_val
+			ring_mat.set_shader_parameter("spin_speed", 1.4)
+			if held_delivery == "mortar":
+				hand_flames.amount_ratio = lerpf(hand_flames.amount_ratio, 0.58, palpha)
+			arc_mesh.clear_surfaces()
 
 		spark_mat.albedo_color = Color(c.r, c.g, c.b, 0.92)
 		sparks.emitting = true
 	else:
+		seal_ring.rotation.x = 0.0
 		sparks.emitting = false
 		arc_mesh.clear_surfaces()
