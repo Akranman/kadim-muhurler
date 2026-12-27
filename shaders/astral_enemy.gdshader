@@ -35,9 +35,9 @@ void fragment() {
 	vec3 core_em = accent_color.rgb * core_glow * 0.85 * core_pulse;
 
 	vec3 burn_em = vec3(1.0, 0.42, 0.06) * burn_amount * (1.1 + 0.35 * sin(TIME * 14.0 + v_local_pos.y * 8.0));
-	vec3 flash_em = vec3(1.0, 0.97, 0.92) * hit_flash * 2.2;
+	vec3 flash_em = vec3(0.95, 0.92, 0.85) * hit_flash * 0.58;
 
-	vec3 base_col = mix(armor_col, vec3(1.0), hit_flash * 0.65);
+	vec3 base_col = mix(armor_col, vec3(0.96, 0.94, 0.88), hit_flash * 0.42);
 	// Single-pass dark comic ink silhouette contour
 	ALBEDO = mix(vec3(0.02, 0.025, 0.05), base_col, ink_edge);
 	METALLIC = mix(0.38, 0.90, is_gold);

@@ -2,6 +2,7 @@ class_name EnemyManager
 extends Node3D
 
 signal enemy_killed(score_value: int)
+signal enemy_killed_at(world_pos: Vector3, score_value: int, color: Color)
 signal enemy_damaged(world_pos: Vector3, amount: int, is_crit: bool, color: Color)
 
 const SKELETON_SCENES := {
@@ -107,6 +108,8 @@ func spawn_enemy(etype: String, pos: Vector3, wave_scale: float = 1.0) -> EnemyU
 
 func _on_unit_died(unit: EnemyUnit) -> void:
 	enemy_killed.emit(unit.score_value)
+	var col: Color = EnemyUnit.CLASS_ACCENTS.get(unit.enemy_type, Color("#38bdf8"))
+	enemy_killed_at.emit(unit.global_position, unit.score_value, col)
 
 
 func _spawn_mage_bolt(origin: Vector3, target_pos: Vector3, dmg: float) -> void:

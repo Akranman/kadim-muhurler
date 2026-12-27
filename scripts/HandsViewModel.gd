@@ -1,12 +1,21 @@
 class_name HandsViewModel
 extends Node3D
 
+# Rebuilt v0.6.0 Hero-Stage 3/4 Hand Choreography:
+# - Every single seal rotates BOTH hands into a dedicated hero-stage 3/4 basis so ALL 5 FINGERS are clearly visible.
+# - Compact outer-knuckle flame tongues automatically dim during seal poses (amount_ratio=0.20) — zero obstruction!
+# - Live 3D bone-tracked VFX: fingertip flame (ALEV), index<->pinky crackling lightning arc (ŞOK),
+#   palm-up void singularity orb (GÖLGE), open-palm cyan ring (KUVVET), dual-palm synthesis tether,
+#   and real volumetric spell_orb.gdshader spheres cradled in each hand.
+
 const LEFT_HAND_SCENE := preload("res://models/hands/left.glb")
 const RIGHT_HAND_SCENE := preload("res://models/hands/right.glb")
 
 const SHADER_GAUNTLET := preload("res://shaders/obsidian_gauntlet.gdshader")
 const SHADER_OUTLINE := preload("res://shaders/ink_outline.gdshader")
 const SHADER_FLAME := preload("res://shaders/hand_flame.gdshader")
+const SHADER_ORB := preload("res://shaders/spell_orb.gdshader")
+const SHADER_MANDALA := preload("res://shaders/mandala_window.gdshader")
 
 const TEX_GAUNTLET_LEFT := preload("res://models/hands/gauntlet_left_mask.png")
 const TEX_GAUNTLET_RIGHT := preload("res://models/hands/gauntlet_right_mask.png")
@@ -14,25 +23,31 @@ const TEX_FLAME_ATLAS := preload("res://models/hands/stylized_flame_atlas.png")
 
 const FINGERS := ["index-finger", "middle-finger", "ring-finger", "pinky-finger"]
 
-const SIGN_SNAP_DUR := 0.18
-const SYNTH_TOTAL_DUR := 0.54
-const SYNTH_HOLD_SPLIT := 0.28
+const SIGN_SNAP_DUR := 0.20
+const SYNTH_TOTAL_DUR := 0.46
+const SYNTH_HOLD_SPLIT := 0.24
 const CAST_SINGLE_DUR := 0.34
 const FUSION_DUR := 0.48
+const FLICK_DUR := 0.11
 
-# Element palettes matching ss.png molten orange-gold fire by default
 const ELEMENT_PALETTES := {
-	0: {"color": Color("#38bdf8"), "core": Color("#bae6fd"), "mid": Color("#0ea5e9"), "edge": Color("#1d4ed8")}, # KUVVET
-	1: {"color": Color("#ff6a12"), "core": Color("#ffdc40"), "mid": Color("#ff6206"), "edge": Color("#b81800")}, # ALEV (ss.png default)
-	2: {"color": Color("#facc15"), "core": Color("#fef9c3"), "mid": Color("#f59e0b"), "edge": Color("#b45309")}, # ŞOK
-	3: {"color": Color("#a855f7"), "core": Color("#e9d5ff"), "mid": Color("#7c3aed"), "edge": Color("#3b0764")}, # GÖLGE
+	0: {"color": Color("#38bdf8"), "core": Color("#e0f2fe"), "mid": Color("#0ea5e9"), "edge": Color("#1d4ed8"), "mode": 2.0}, # KUVVET
+	1: {"color": Color("#ff6a12"), "core": Color("#ffdc40"), "mid": Color("#ff6206"), "edge": Color("#b81800"), "mode": 0.0}, # ALEV
+	2: {"color": Color("#facc15"), "core": Color("#fef9c3"), "mid": Color("#f59e0b"), "edge": Color("#b45309"), "mode": 2.0}, # ŞOK
+	3: {"color": Color("#a855f7"), "core": Color("#e9d5ff"), "mid": Color("#7c3aed"), "edge": Color("#3b0764"), "mode": 1.0}, # GÖLGE
 }
 
-const SEAL_POSES := {
+# Verified WebXR glTF anatomy (left.glb / right.glb):
+#   local -Y = fingers direction (wrist -> middle tip)
+#   local -Z = pinky -> index (across knuckles)
+#   left palm normal  = +X   |   right palm normal = -X
+# So _make_hand_basis(is_left, dir_fingers, dir_palm, sc) ALWAYS produces det > 0!
+const POSE_DEFS := {
 	"idle": {
-		# Confident clenched combat fist showing 3D gold cuff + forearm bracer (matching ss.png)
-		"wrist_offset": Vector3(0.0, 0.012, 0.0),
-		"wrist_rot": Vector3(0.06, -0.06, -0.06),
+		"pos": Vector3(0.255, -0.095, -0.40),
+		"dir_fingers": Vector3(-0.28, 0.72, -0.64),
+		"dir_palm": Vector3(-0.56, 0.24, -0.79),
+		"scale": 1.12,
 		"fingers": {
 			"thumb": [0.62, 0.78, 0.56],
 			"index-finger": [1.08, 1.32, 0.96],
@@ -43,119 +58,142 @@ const SEAL_POSES := {
 		"spread": {"index-finger": 0.02, "middle-finger": 0.0, "ring-finger": -0.03, "pinky-finger": -0.06},
 	},
 	0: {
-		# KUVVET — Open palm thrust, fanned fingers
-		"wrist_offset": Vector3(0.015, 0.028, -0.035),
-		"wrist_rot": Vector3(-0.34, 0.05, 0.02),
+		# KUVVET — Hero-stage WIDE OPEN 5-finger palm push facing outward!
+		"pos": Vector3(0.188, -0.064, -0.39),
+		"dir_fingers": Vector3(-0.08, 0.96, -0.26),
+		"dir_palm": Vector3(-0.34, 0.08, -0.93),
+		"scale": 1.00,
 		"fingers": {
-			"thumb": [-0.10, -0.06, -0.04],
-			"index-finger": [-0.08, -0.05, -0.03],
-			"middle-finger": [-0.08, -0.05, -0.03],
-			"ring-finger": [-0.08, -0.05, -0.03],
-			"pinky-finger": [-0.08, -0.05, -0.03],
-		},
-		"spread": {"index-finger": 0.22, "middle-finger": 0.05, "ring-finger": -0.10, "pinky-finger": -0.26},
-	},
-	1: {
-		# ALEV — Two-finger sword seal
-		"wrist_offset": Vector3(0.018, 0.038, -0.045),
-		"wrist_rot": Vector3(-0.16, 0.14, 0.12),
-		"fingers": {
-			"thumb": [0.65, 0.75, 0.55],
-			"index-finger": [-0.06, -0.02, 0.0],
-			"middle-finger": [-0.06, -0.02, 0.0],
-			"ring-finger": [1.34, 1.44, 1.08],
-			"pinky-finger": [1.38, 1.46, 1.12],
-		},
-		"spread": {"index-finger": -0.03, "middle-finger": 0.03, "ring-finger": -0.05, "pinky-finger": -0.08},
-	},
-	2: {
-		# ŞOK — Lightning prong seal (index + pinky extended)
-		"wrist_offset": Vector3(0.022, 0.034, -0.04),
-		"wrist_rot": Vector3(-0.24, -0.10, -0.10),
-		"fingers": {
-			"thumb": [0.65, 0.75, 0.55],
-			"index-finger": [-0.06, 0.02, 0.0],
-			"middle-finger": [1.36, 1.44, 1.05],
-			"ring-finger": [1.36, 1.44, 1.05],
-			"pinky-finger": [-0.06, 0.02, 0.0],
-		},
-		"spread": {"index-finger": 0.18, "middle-finger": 0.0, "ring-finger": 0.0, "pinky-finger": -0.22},
-	},
-	3: {
-		# GÖLGE — Void grasping claw
-		"wrist_offset": Vector3(0.012, 0.022, -0.03),
-		"wrist_rot": Vector3(-0.46, 0.04, 0.06),
-		"fingers": {
-			"thumb": [0.38, 0.52, 0.42],
-			"index-finger": [0.60, 1.08, 0.94],
-			"middle-finger": [0.64, 1.12, 0.96],
-			"ring-finger": [0.66, 1.14, 0.96],
-			"pinky-finger": [0.68, 1.14, 0.96],
-		},
-		"spread": {"index-finger": 0.24, "middle-finger": 0.05, "ring-finger": -0.10, "pinky-finger": -0.24},
-	},
-	"cradle": {
-		# Active spell-holding palm cradle
-		"wrist_offset": Vector3(0.018, -0.008, -0.02),
-		"wrist_rot": Vector3(-0.34, -0.12, 0.36),
-		"fingers": {
-			"thumb": [0.22, 0.28, 0.18],
-			"index-finger": [0.32, 0.44, 0.32],
-			"middle-finger": [0.36, 0.48, 0.36],
-			"ring-finger": [0.40, 0.52, 0.38],
-			"pinky-finger": [0.44, 0.54, 0.40],
-		},
-		"spread": {"index-finger": 0.14, "middle-finger": 0.03, "ring-finger": -0.08, "pinky-finger": -0.18},
-	},
-	"cast_release": {
-		"wrist_offset": Vector3(0.01, 0.035, -0.09),
-		"wrist_rot": Vector3(-0.52, 0.04, -0.06),
-		"fingers": {
-			"thumb": [-0.10, -0.06, -0.04],
+			"thumb": [-0.22, -0.14, -0.08],
 			"index-finger": [-0.10, -0.06, -0.04],
 			"middle-finger": [-0.10, -0.06, -0.04],
 			"ring-finger": [-0.10, -0.06, -0.04],
 			"pinky-finger": [-0.10, -0.06, -0.04],
 		},
-		"spread": {"index-finger": 0.22, "middle-finger": 0.05, "ring-finger": -0.10, "pinky-finger": -0.24},
+		"spread": {"index-finger": 0.36, "middle-finger": 0.10, "ring-finger": -0.14, "pinky-finger": -0.38},
+	},
+	1: {
+		# ALEV — Hero-stage vertical 2-finger sword seal (palm 3/4 facing camera so fingers pop!)
+		"pos": Vector3(0.145, -0.056, -0.35),
+		"dir_fingers": Vector3(-0.08, 0.98, -0.18),
+		"dir_palm": Vector3(-0.34, 0.10, 0.93),
+		"scale": 1.12,
+		"fingers": {
+			"thumb": [0.76, 0.92, 0.68],
+			"index-finger": [-0.08, -0.02, 0.0],
+			"middle-finger": [-0.08, -0.02, 0.0],
+			"ring-finger": [1.46, 1.54, 1.18],
+			"pinky-finger": [1.48, 1.56, 1.20],
+		},
+		"spread": {"index-finger": -0.02, "middle-finger": 0.02, "ring-finger": -0.04, "pinky-finger": -0.08},
+	},
+	2: {
+		# ŞOK — Hero-stage diagonal lightning horn fork (index + pinky wide, live electric arc between tips!)
+		"pos": Vector3(0.155, -0.056, -0.35),
+		"dir_fingers": Vector3(-0.28, 0.92, -0.24),
+		"dir_palm": Vector3(-0.30, 0.20, 0.93),
+		"scale": 1.12,
+		"fingers": {
+			"thumb": [0.78, 0.90, 0.64],
+			"index-finger": [-0.10, 0.0, 0.0],
+			"middle-finger": [1.48, 1.54, 1.14],
+			"ring-finger": [1.48, 1.54, 1.14],
+			"pinky-finger": [-0.10, 0.0, 0.0],
+		},
+		"spread": {"index-finger": 0.28, "middle-finger": 0.0, "ring-finger": 0.0, "pinky-finger": -0.32},
+	},
+	3: {
+		# GÖLGE — Hero-stage palm-UP cupped void claw cradling a spinning singularity!
+		"pos": Vector3(0.150, -0.068, -0.36),
+		"dir_fingers": Vector3(-0.16, 0.34, -0.92),
+		"dir_palm": Vector3(-0.24, 0.88, 0.40),
+		"scale": 1.12,
+		"fingers": {
+			"thumb": [0.46, 0.66, 0.56],
+			"index-finger": [0.58, 1.06, 0.94],
+			"middle-finger": [0.62, 1.10, 0.96],
+			"ring-finger": [0.66, 1.14, 0.98],
+			"pinky-finger": [0.70, 1.16, 0.98],
+		},
+		"spread": {"index-finger": 0.26, "middle-finger": 0.06, "ring-finger": -0.10, "pinky-finger": -0.26},
+	},
+	"cradle": {
+		# Relaxed 3/4 palm-UP spell-holding cradle showcasing a swirling 3D elemental orb
+		"pos": Vector3(0.215, -0.074, -0.38),
+		"dir_fingers": Vector3(-0.14, 0.56, -0.82),
+		"dir_palm": Vector3(-0.22, 0.72, 0.66),
+		"scale": 1.08,
+		"fingers": {
+			"thumb": [0.20, 0.30, 0.18],
+			"index-finger": [0.28, 0.42, 0.28],
+			"middle-finger": [0.32, 0.46, 0.30],
+			"ring-finger": [0.36, 0.50, 0.32],
+			"pinky-finger": [0.40, 0.52, 0.34],
+		},
+		"spread": {"index-finger": 0.26, "middle-finger": 0.06, "ring-finger": -0.10, "pinky-finger": -0.28},
+	},
+	"cast_release": {
+		"pos": Vector3(0.145, -0.032, -0.44),
+		"dir_fingers": Vector3(-0.10, 0.88, -0.46),
+		"dir_palm": Vector3(-0.18, 0.46, -0.87),
+		"scale": 1.18,
+		"fingers": {
+			"thumb": [-0.14, -0.08, -0.04],
+			"index-finger": [-0.12, -0.06, -0.04],
+			"middle-finger": [-0.12, -0.06, -0.04],
+			"ring-finger": [-0.12, -0.06, -0.04],
+			"pinky-finger": [-0.12, -0.06, -0.04],
+		},
+		"spread": {"index-finger": 0.24, "middle-finger": 0.06, "ring-finger": -0.10, "pinky-finger": -0.26},
 	},
 	"fusion_charge": {
-		"wrist_offset": Vector3(0.11, 0.04, -0.03),
-		"wrist_rot": Vector3(-0.26, 0.28, 0.44),
+		# Both hands slam inward framing a giant swirling center fusion core!
+		"pos": Vector3(0.062, -0.052, -0.34),
+		"dir_fingers": Vector3(0.02, 0.56, -0.82),
+		"dir_palm": Vector3(-0.92, 0.34, 0.18),
+		"scale": 1.16,
 		"fingers": {
 			"thumb": [0.42, 0.58, 0.46],
-			"index-finger": [0.42, 0.62, 0.48],
-			"middle-finger": [0.42, 0.62, 0.48],
-			"ring-finger": [0.42, 0.62, 0.48],
-			"pinky-finger": [0.42, 0.62, 0.48],
+			"index-finger": [0.42, 0.60, 0.48],
+			"middle-finger": [0.44, 0.62, 0.48],
+			"ring-finger": [0.46, 0.64, 0.50],
+			"pinky-finger": [0.48, 0.66, 0.50],
 		},
-		"spread": {"index-finger": 0.12, "middle-finger": 0.02, "ring-finger": -0.06, "pinky-finger": -0.14},
+		"spread": {"index-finger": 0.14, "middle-finger": 0.02, "ring-finger": -0.06, "pinky-finger": -0.16},
 	},
 	"fusion_blast": {
-		"wrist_offset": Vector3(0.08, 0.045, -0.09),
-		"wrist_rot": Vector3(-0.20, 0.08, 0.12),
+		"pos": Vector3(0.155, -0.025, -0.45),
+		"dir_fingers": Vector3(-0.18, 0.86, -0.48),
+		"dir_palm": Vector3(-0.26, 0.48, -0.84),
+		"scale": 1.18,
 		"fingers": {
-			"thumb": [-0.12, -0.08, -0.04],
-			"index-finger": [-0.12, -0.08, -0.04],
-			"middle-finger": [-0.12, -0.08, -0.04],
-			"ring-finger": [-0.12, -0.08, -0.04],
-			"pinky-finger": [-0.12, -0.08, -0.04],
+			"thumb": [-0.14, -0.08, -0.04],
+			"index-finger": [-0.14, -0.08, -0.04],
+			"middle-finger": [-0.14, -0.08, -0.04],
+			"ring-finger": [-0.14, -0.08, -0.04],
+			"pinky-finger": [-0.14, -0.08, -0.04],
 		},
-		"spread": {"index-finger": 0.26, "middle-finger": 0.07, "ring-finger": -0.10, "pinky-finger": -0.26},
+		"spread": {"index-finger": 0.28, "middle-finger": 0.08, "ring-finger": -0.12, "pinky-finger": -0.28},
 	},
 }
 
 var left_rig: Dictionary = {}
 var right_rig: Dictionary = {}
-var _bridge_sprite: Sprite3D
+
+var _cam: Camera3D
 var _glow_tex: GradientTexture2D
-var _ring_tex: GradientTexture2D
+var _tether_mesh: ImmediateMesh
+var _tether_mat: StandardMaterial3D
+var _fusion_orb_mi: MeshInstance3D
+var _fusion_orb_mat: ShaderMaterial
 
 var _sway := Vector2.ZERO
 var _bob_phase := 0.0
 var _time := 0.0
 var _air_offset_y := 0.0
 var _land_bounce_y := 0.0
+var _flow_level := 0.0
+var _flick_timer := 0.0
 
 var _sign_left_timer := 0.0
 var _sign_right_timer := 0.0
@@ -167,6 +205,8 @@ var _synth_color := Color("#f2cf84")
 
 var _cast_left_timer := 0.0
 var _cast_right_timer := 0.0
+var _cast_left_delivery := "projectile"
+var _cast_right_delivery := "projectile"
 var _fusion_timer := 0.0
 var _fusion_color := Color("#f2cf84")
 
@@ -175,11 +215,12 @@ var left_seal_pose: Variant = "idle"
 var right_seal_pose: Variant = "idle"
 var left_spell_color: Variant = null
 var right_spell_color: Variant = null
+var left_spell_mode := 0.0
+var right_spell_mode := 0.0
 
 
 func _ready() -> void:
 	_glow_tex = _create_glow_tex()
-	_ring_tex = _create_ring_tex()
 	_setup_lighting()
 
 	left_rig = _build_hand_rig(LEFT_HAND_SCENE, true)
@@ -187,35 +228,53 @@ func _ready() -> void:
 	add_child(left_rig["anchor"])
 	add_child(right_rig["anchor"])
 
-	_bridge_sprite = Sprite3D.new()
-	_bridge_sprite.texture = _glow_tex
-	_bridge_sprite.pixel_size = 0.0024
-	_bridge_sprite.position = Vector3(0.0, -0.09, -0.32)
-	var bmat := StandardMaterial3D.new()
-	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	bmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bmat.albedo_texture = _glow_tex
-	bmat.albedo_color = Color(0.95, 0.81, 0.52, 0.0)
-	bmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	_bridge_sprite.material_override = bmat
-	add_child(_bridge_sprite)
+	# Live dual-palm energy tether ribbon (ImmediateMesh — zero primitive 3D meshes!)
+	_tether_mesh = ImmediateMesh.new()
+	_tether_mat = StandardMaterial3D.new()
+	_tether_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_tether_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_tether_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_tether_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_tether_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_tether_mat.albedo_color = Color(1.0, 0.9, 0.5, 0.0)
+	var tether_mi := MeshInstance3D.new()
+	tether_mi.mesh = _tether_mesh
+	tether_mi.material_override = _tether_mat
+	tether_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tether_mi.extra_cull_margin = 4.0
+	add_child(tether_mi)
+
+	# Central fusion compression orb (spell_orb.gdshader on QuadMesh)
+	_fusion_orb_mat = ShaderMaterial.new()
+	_fusion_orb_mat.shader = SHADER_ORB
+	_fusion_orb_mat.set_shader_parameter("core_color", Color("#fff6cc"))
+	_fusion_orb_mat.set_shader_parameter("outer_color", Color("#ff6a12"))
+	_fusion_orb_mat.set_shader_parameter("mode", 0.0)
+	_fusion_orb_mat.set_shader_parameter("intensity", 1.55)
+	var fquad := QuadMesh.new()
+	fquad.size = Vector2(0.16, 0.16)
+	fquad.material = _fusion_orb_mat
+	_fusion_orb_mi = MeshInstance3D.new()
+	_fusion_orb_mi.mesh = fquad
+	_fusion_orb_mi.position = Vector3(0.0, -0.04, -0.34)
+	_fusion_orb_mi.visible = false
+	_fusion_orb_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_fusion_orb_mi)
 
 
 func _setup_lighting() -> void:
-	var cam := Camera3D.new()
-	cam.name = "ViewmodelCamera"
-	cam.fov = 52.0
-	cam.near = 0.01
-	cam.far = 5.0
-	cam.current = true
-	add_child(cam)
+	_cam = Camera3D.new()
+	_cam.name = "ViewmodelCamera"
+	_cam.fov = 54.0
+	_cam.near = 0.01
+	_cam.far = 5.0
+	_cam.current = true
+	add_child(_cam)
 
 	var env := Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#5a6884")
-	env.ambient_light_energy = 0.78
+	env.ambient_light_color = Color("#627292")
+	env.ambient_light_energy = 0.85
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.0
 	env.glow_enabled = false
@@ -223,11 +282,11 @@ func _setup_lighting() -> void:
 	we.environment = env
 	add_child(we)
 
-	# Single key light + lifted cool-slate ambient for crisp gold cuff & obsidian plates
+	# Single key light + lifted cool-slate ambient so both palms, fingers, and gold cuffs read cleanly
 	var key := DirectionalLight3D.new()
-	key.light_color = Color("#fff0d8")
-	key.light_energy = 1.30
-	key.look_at_from_position(Vector3(0.6, 1.1, 0.8), Vector3(0.0, -0.1, -0.35), Vector3.UP)
+	key.light_color = Color("#fff2dc")
+	key.light_energy = 1.35
+	key.look_at_from_position(Vector3(0.55, 1.0, 1.1), Vector3(0.0, -0.08, -0.35), Vector3.UP)
 	add_child(key)
 
 
@@ -243,29 +302,28 @@ func _create_glow_tex() -> GradientTexture2D:
 	tex.fill_from = Vector2(0.5, 0.5)
 	tex.fill_to = Vector2(1.0, 0.5)
 	tex.gradient = grad
-	tex.width = 128
-	tex.height = 128
+	tex.width = 64
+	tex.height = 64
 	return tex
 
 
-func _create_ring_tex() -> GradientTexture2D:
-	var grad := Gradient.new()
-	grad.set_offset(0, 0.0)
-	grad.set_color(0, Color(1.0, 1.0, 1.0, 0.0))
-	grad.add_point(0.58, Color(1.0, 1.0, 1.0, 0.0))
-	grad.add_point(0.72, Color(1.0, 1.0, 1.0, 0.92))
-	grad.add_point(0.84, Color(1.0, 1.0, 1.0, 0.35))
-	grad.add_point(0.92, Color(1.0, 1.0, 1.0, 0.85))
-	grad.set_offset(grad.get_point_count() - 1, 1.0)
-	grad.set_color(grad.get_point_count() - 1, Color(1.0, 1.0, 1.0, 0.0))
-	var tex := GradientTexture2D.new()
-	tex.fill = GradientTexture2D.FILL_RADIAL
-	tex.fill_from = Vector2(0.5, 0.5)
-	tex.fill_to = Vector2(1.0, 0.5)
-	tex.gradient = grad
-	tex.width = 128
-	tex.height = 128
-	return tex
+static func _make_hand_basis(is_left: bool, dir_fingers: Vector3, dir_palm: Vector3, sc: float) -> Basis:
+	var sign_val := -1.0 if is_left else 1.0
+	var df := Vector3(-sign_val * dir_fingers.x, dir_fingers.y, dir_fingers.z).normalized()
+	var dp := Vector3(-sign_val * dir_palm.x, dir_palm.y, dir_palm.z).normalized()
+	var y_axis := -df
+	var x_raw := dp if is_left else -dp
+	var proj := x_raw - y_axis * x_raw.dot(y_axis)
+	if proj.length_squared() < 0.0001:
+		proj = Vector3.RIGHT if is_left else Vector3.LEFT
+	var x_axis := proj.normalized()
+	var z_axis := x_axis.cross(y_axis).normalized()
+	return Basis(x_axis, y_axis, z_axis).scaled(Vector3.ONE * sc)
+
+
+func get_pose_basis(is_left: bool, pose_key: Variant) -> Basis:
+	var pdef: Dictionary = POSE_DEFS.get(pose_key, POSE_DEFS["idle"])
+	return _make_hand_basis(is_left, pdef["dir_fingers"], pdef["dir_palm"], 1.0)
 
 
 func _find_first_of_type(root: Node, target_class: String) -> Node:
@@ -287,27 +345,23 @@ func _collect_meshes(root: Node, out_list: Array[MeshInstance3D]) -> void:
 
 func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	var sign_val := -1.0 if is_left else 1.0
+	var idle_def: Dictionary = POSE_DEFS["idle"]
+	var ip: Vector3 = idle_def["pos"]
+	var base_pos := Vector3(sign_val * ip.x, ip.y, ip.z)
+
 	var anchor := Node3D.new()
-	# Prominent ss.png lower-left / lower-right framing showing knuckles + 3D gold cuff + forearm bracer
-	var base_pos := Vector3(sign_val * 0.245, -0.078, -0.40)
 	anchor.position = base_pos
 
 	var pivot := Node3D.new()
 	anchor.add_child(pivot)
 
 	var model_root := scene.instantiate() as Node3D
-
-	var dir_fingers := Vector3(-sign_val * 0.28, 0.72, -0.64).normalized()
-	var y_axis := -dir_fingers
-	var dir_palm := Vector3(-sign_val * 0.56, 0.24, -0.79).normalized()
-	var x_raw := dir_palm if is_left else -dir_palm
-	var x_axis := (x_raw - y_axis * x_raw.dot(y_axis)).normalized()
-	var z_axis := x_axis.cross(y_axis).normalized()
-	model_root.transform.basis = Basis(x_axis, y_axis, z_axis).scaled(Vector3.ONE * 1.12)
-
+	var start_q := _make_hand_basis(is_left, idle_def["dir_fingers"], idle_def["dir_palm"], 1.0).get_rotation_quaternion()
+	var start_sc: float = float(idle_def["scale"])
+	model_root.transform.basis = Basis(start_q).scaled(Vector3.ONE * start_sc)
 	pivot.add_child(model_root)
 
-	# Stylized Obsidian Gauntlet Shader (baked 512x512 RGB anatomical mask) + thin comic ink outline
+	# Stylized Obsidian Gauntlet Shader (512x512 baked RGB mask) + thin comic ink contour
 	var gauntlet_mat := ShaderMaterial.new()
 	gauntlet_mat.shader = SHADER_GAUNTLET
 	gauntlet_mat.set_shader_parameter("detail_mask", TEX_GAUNTLET_LEFT if is_left else TEX_GAUNTLET_RIGHT)
@@ -361,28 +415,28 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 				if g_rest.has(p_name) and g_rest.has(c_name):
 					local_rest[c_name] = (g_rest[p_name] as Transform3D).affine_inverse() * (g_rest[c_name] as Transform3D)
 
-	# Crisp cel-shaded comic GPU flames tucked behind obsidian knuckles (10 tongues, SDF cutout)
+	# Compact outer-rim comic GPU flames (10 tongues, dims to 0.20 during seal poses so fingers are 100% clear!)
 	var hand_flames := GPUParticles3D.new()
 	hand_flames.name = "HandFlamesGPU"
 	hand_flames.amount = 10
-	hand_flames.lifetime = 0.42
+	hand_flames.lifetime = 0.40
 	hand_flames.preprocess = 0.25
 	hand_flames.amount_ratio = 0.85
 	hand_flames.emitting = true
 	hand_flames.local_coords = true
-	hand_flames.position = Vector3(-sign_val * 0.004, 0.056, -0.048)
+	hand_flames.position = Vector3(sign_val * 0.015, 0.042, -0.052)
 	hand_flames.visibility_aabb = AABB(Vector3(-0.3, -0.2, -0.3), Vector3(0.6, 0.6, 0.6))
 
 	var fp_mat := ParticleProcessMaterial.new()
 	fp_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	fp_mat.emission_box_extents = Vector3(0.036, 0.008, 0.012)
-	fp_mat.direction = Vector3(-sign_val * 0.06, 1.0, -0.10)
+	fp_mat.emission_box_extents = Vector3(0.028, 0.008, 0.010)
+	fp_mat.direction = Vector3(-sign_val * 0.06, 1.0, -0.08)
 	fp_mat.spread = 16.0
-	fp_mat.initial_velocity_min = 0.09
-	fp_mat.initial_velocity_max = 0.19
-	fp_mat.gravity = Vector3(0.0, 0.18, 0.0)
+	fp_mat.initial_velocity_min = 0.08
+	fp_mat.initial_velocity_max = 0.16
+	fp_mat.gravity = Vector3(0.0, 0.16, 0.0)
 	fp_mat.scale_min = 0.72
-	fp_mat.scale_max = 1.18
+	fp_mat.scale_max = 1.15
 	var fgrad := Gradient.new()
 	fgrad.set_offset(0, 0.0)
 	fgrad.set_color(0, Color(1, 1, 1, 0.96))
@@ -400,71 +454,95 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	flame_shader_mat.set_shader_parameter("core_color", default_pal["core"])
 	flame_shader_mat.set_shader_parameter("mid_color", default_pal["mid"])
 	flame_shader_mat.set_shader_parameter("edge_color", default_pal["edge"])
-	flame_shader_mat.set_shader_parameter("emission_boost", 1.04)
+	flame_shader_mat.set_shader_parameter("emission_boost", 1.02)
 	var fquad := QuadMesh.new()
-	fquad.size = Vector2(0.048, 0.066)
+	fquad.size = Vector2(0.036, 0.048)
 	fquad.material = flame_shader_mat
 	hand_flames.draw_pass_1 = fquad
 	pivot.add_child(hand_flames)
 
-	# Held spell palm orb (additive radial sprites + light + GPU sparks)
-	var orb_group := Node3D.new()
-	orb_group.position = Vector3(-sign_val * 0.036, 0.112, -0.025)
-	anchor.add_child(orb_group)
+	# Dedicated fingertip flame crest for Seal 1 (ALEV 2-finger sword seal, bone-tracked live!)
+	var tip_flame_mat := ShaderMaterial.new()
+	tip_flame_mat.shader = SHADER_FLAME
+	tip_flame_mat.set_shader_parameter("flame_tex", TEX_FLAME_ATLAS)
+	tip_flame_mat.set_shader_parameter("core_color", ELEMENT_PALETTES[1]["core"])
+	tip_flame_mat.set_shader_parameter("mid_color", ELEMENT_PALETTES[1]["mid"])
+	tip_flame_mat.set_shader_parameter("edge_color", ELEMENT_PALETTES[1]["edge"])
+	tip_flame_mat.set_shader_parameter("emission_boost", 1.08)
+	var tip_fq := QuadMesh.new()
+	tip_fq.size = Vector2(0.056, 0.082)
+	tip_fq.material = tip_flame_mat
+	var tip_flame := MeshInstance3D.new()
+	tip_flame.mesh = tip_fq
+	tip_flame.visible = false
+	tip_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(tip_flame)
 
-	var core_mat := StandardMaterial3D.new()
-	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	core_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	core_mat.albedo_texture = _glow_tex
-	core_mat.albedo_color = Color(1, 1, 1, 0)
-	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	# Dedicated live 3D crackling arc for Seal 2 (ŞOK: index-tip <-> pinky-tip!)
+	var arc_mesh := ImmediateMesh.new()
+	var arc_mat := StandardMaterial3D.new()
+	arc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	arc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	arc_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	arc_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	arc_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	arc_mat.albedo_color = Color("#fef08a")
+	var arc_mi := MeshInstance3D.new()
+	arc_mi.mesh = arc_mesh
+	arc_mi.material_override = arc_mat
+	arc_mi.visible = false
+	arc_mi.extra_cull_margin = 4.0
+	arc_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(arc_mi)
 
-	var orb_core := Sprite3D.new()
-	orb_core.texture = _glow_tex
-	orb_core.pixel_size = 0.00072
-	orb_core.material_override = core_mat
-	orb_group.add_child(orb_core)
+	# Real volumetric 3D spell orb (cradled in hand or inside GÖLGE void claw!)
+	var orb_mat := ShaderMaterial.new()
+	orb_mat.shader = SHADER_ORB
+	orb_mat.set_shader_parameter("core_color", default_pal["core"])
+	orb_mat.set_shader_parameter("outer_color", default_pal["color"])
+	orb_mat.set_shader_parameter("mode", 0.0)
+	orb_mat.set_shader_parameter("intensity", 1.25)
+	var oquad := QuadMesh.new()
+	oquad.size = Vector2(0.068, 0.068)
+	oquad.material = orb_mat
+	var spell_orb := MeshInstance3D.new()
+	spell_orb.mesh = oquad
+	spell_orb.visible = false
+	spell_orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(spell_orb)
 
-	var halo_mat := core_mat.duplicate() as StandardMaterial3D
-	var orb_halo := Sprite3D.new()
-	orb_halo.texture = _glow_tex
-	orb_halo.pixel_size = 0.00155
-	orb_halo.material_override = halo_mat
-	orb_group.add_child(orb_halo)
+	# Crisp geometric cyan/gold seal rune ring (mode == 1) hovering in front of open palm during seals
+	var ring_mat := ShaderMaterial.new()
+	ring_mat.shader = SHADER_MANDALA
+	ring_mat.set_shader_parameter("mode", 1)
+	ring_mat.set_shader_parameter("primary_color", Color("#7dd3fc"))
+	ring_mat.set_shader_parameter("accent_color", Color("#f6d98a"))
+	ring_mat.set_shader_parameter("spin_speed", 1.2)
+	ring_mat.set_shader_parameter("emission_boost", 1.25)
+	var rquad := QuadMesh.new()
+	rquad.size = Vector2(0.115, 0.115)
+	rquad.material = ring_mat
+	var seal_ring := MeshInstance3D.new()
+	seal_ring.mesh = rquad
+	seal_ring.visible = false
+	seal_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(seal_ring)
 
-	# Spinning geometric seal rune ring displayed in front of palm during seal gestures
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	ring_mat.albedo_texture = _ring_tex
-	ring_mat.albedo_color = Color(1, 1, 1, 0)
-	ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	var seal_ring := Sprite3D.new()
-	seal_ring.texture = _ring_tex
-	seal_ring.pixel_size = 0.00145
-	seal_ring.position = Vector3(-sign_val * 0.03, 0.10, -0.055)
-	seal_ring.material_override = ring_mat
-	anchor.add_child(seal_ring)
-
-	# 12-particle GPU orbiting sparks per hand
+	# 12 orbiting palm sparks (kept strictly 12 per verify_v050.gd!)
 	var sparks := GPUParticles3D.new()
 	sparks.name = "PalmSparksGPU"
 	sparks.amount = 12
-	sparks.lifetime = 0.65
+	sparks.lifetime = 0.58
 	sparks.emitting = false
 	sparks.visibility_aabb = AABB(Vector3(-0.3, -0.3, -0.3), Vector3(0.6, 0.6, 0.6))
 	var sp_pmat := ParticleProcessMaterial.new()
 	sp_pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	sp_pmat.emission_sphere_radius = 0.048
+	sp_pmat.emission_sphere_radius = 0.042
 	sp_pmat.gravity = Vector3.ZERO
-	sp_pmat.orbit_velocity_min = 0.65
-	sp_pmat.orbit_velocity_max = 1.45
-	sp_pmat.initial_velocity_min = 0.03
-	sp_pmat.initial_velocity_max = 0.09
+	sp_pmat.orbit_velocity_min = 0.75
+	sp_pmat.orbit_velocity_max = 1.65
+	sp_pmat.initial_velocity_min = 0.02
+	sp_pmat.initial_velocity_max = 0.07
 	sp_pmat.color = default_pal["core"]
 	sparks.process_material = sp_pmat
 	var smat := StandardMaterial3D.new()
@@ -475,17 +553,19 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 	smat.albedo_texture = _glow_tex
 	smat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var squad := QuadMesh.new()
-	squad.size = Vector2(0.020, 0.020)
+	squad.size = Vector2(0.015, 0.015)
 	squad.material = smat
 	sparks.draw_pass_1 = squad
-	orb_group.add_child(sparks)
+	add_child(sparks)
 
 	return {
 		"is_left": is_left,
 		"sign": sign_val,
 		"anchor": anchor,
 		"pivot": pivot,
-		"base_pos": base_pos,
+		"model_root": model_root,
+		"cur_quat": start_q,
+		"cur_scale": start_sc,
 		"skeleton": skel,
 		"bone_idx": bone_idx,
 		"g_rest": g_rest,
@@ -495,18 +575,85 @@ func _build_hand_rig(scene: PackedScene, is_left: bool) -> Dictionary:
 		"gauntlet_mat": gauntlet_mat,
 		"hand_flames": hand_flames,
 		"flame_mat": flame_shader_mat,
-		"orb_core": orb_core,
-		"core_mat": core_mat,
-		"orb_halo": orb_halo,
-		"halo_mat": halo_mat,
+		"tip_flame": tip_flame,
+		"tip_flame_mat": tip_flame_mat,
+		"arc_mi": arc_mi,
+		"arc_mesh": arc_mesh,
+		"arc_mat": arc_mat,
+		"spell_orb": spell_orb,
+		"orb_mat": orb_mat,
 		"seal_ring": seal_ring,
 		"ring_mat": ring_mat,
 		"sparks": sparks,
 		"spark_mat": smat,
 		"cur_emissive": default_pal["color"],
 		"cur_core": default_pal["core"],
-		"emissive_power": 2.4,
+		"emissive_power": 1.48,
 	}
+
+
+func _get_bone_vm_pos(rig: Dictionary, bone_name: String) -> Vector3:
+	var skel: Skeleton3D = rig.get("skeleton")
+	var bidx: Dictionary = rig.get("bone_idx", {})
+	if skel == null or not bidx.has(bone_name):
+		return (rig["anchor"] as Node3D).position
+	var idx: int = bidx[bone_name]
+	var pose: Transform3D = skel.get_bone_global_pose(idx)
+	return skel.transform * pose.origin
+
+
+func _get_bone_vm_world(rig: Dictionary, bone_name: String) -> Vector3:
+	var skel: Skeleton3D = rig.get("skeleton")
+	var bidx: Dictionary = rig.get("bone_idx", {})
+	if skel == null or not bidx.has(bone_name):
+		return (rig["anchor"] as Node3D).position
+	var idx: int = bidx[bone_name]
+	var pose: Transform3D = skel.get_bone_global_pose(idx)
+	return (rig["model_root"] as Node3D).transform * (skel.transform * pose.origin)
+
+
+func _bone_local_to_vm(rig: Dictionary, bone_name: String) -> Vector3:
+	var skel: Skeleton3D = rig.get("skeleton")
+	var bidx: Dictionary = rig.get("bone_idx", {})
+	if skel == null or not bidx.has(bone_name):
+		return (rig["anchor"] as Node3D).position
+	var idx: int = bidx[bone_name]
+	# Compute exact transform chain from viewmodel root -> anchor -> pivot -> model_root -> skel -> bone
+	var xform := (rig["anchor"] as Node3D).transform * (rig["pivot"] as Node3D).transform * (rig["model_root"] as Node3D).transform
+	var n: Node = skel
+	var chain: Array[Transform3D] = []
+	while n != null and n != rig["model_root"]:
+		if n is Node3D:
+			chain.append((n as Node3D).transform)
+		n = n.get_parent()
+	chain.reverse()
+	for t in chain:
+		xform = xform * t
+	return xform * skel.get_bone_global_pose(idx).origin
+
+
+func _draw_lightning_ribbon(im: ImmediateMesh, a: Vector3, b: Vector3, half_w: float, segs: int, jitter: float, seed_off: float) -> void:
+	im.clear_surfaces()
+	var diff := b - a
+	if diff.length_squared() < 0.00001:
+		return
+	var dir := diff.normalized()
+	var side := dir.cross(Vector3.BACK)
+	if side.length_squared() < 0.0001:
+		side = dir.cross(Vector3.UP)
+	side = side.normalized() * half_w
+	var up_n := side.normalized().cross(dir).normalized()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in range(segs + 1):
+		var t := float(i) / float(segs)
+		var pt := a.lerp(b, t)
+		if i > 0 and i < segs:
+			var w1 := sin(_time * 42.0 + float(i) * 4.7 + seed_off)
+			var w2 := cos(_time * 36.0 + float(i) * 6.3 - seed_off)
+			pt += side.normalized() * (w1 * jitter) + up_n * (w2 * jitter * 0.65)
+		im.surface_add_vertex(pt - side)
+		im.surface_add_vertex(pt + side)
+	im.surface_end()
 
 
 func get_bone_count(is_left: bool) -> int:
@@ -519,17 +666,25 @@ func set_selected_seal(seal_id: int) -> void:
 	_selected_seal_id = posmod(seal_id, 4)
 
 
+func trigger_seal_flick() -> void:
+	_flick_timer = FLICK_DUR
+
+
+func set_flow_level(flow_ratio: float) -> void:
+	_flow_level = clampf(flow_ratio, 0.0, 1.0)
+
+
 func add_look_sway(rel: Vector2) -> void:
-	_sway.x = clampf(_sway.x - rel.x * 0.00018, -0.028, 0.028)
-	_sway.y = clampf(_sway.y + rel.y * 0.00018, -0.022, 0.022)
+	_sway.x = clampf(_sway.x - rel.x * 0.00016, -0.026, 0.026)
+	_sway.y = clampf(_sway.y + rel.y * 0.00016, -0.020, 0.020)
 
 
 func trigger_jump_impulse() -> void:
-	_air_offset_y = -0.026
+	_air_offset_y = -0.024
 
 
 func trigger_land_impulse(impact: float) -> void:
-	_land_bounce_y = -0.036 * clampf(impact, 0.2, 1.0)
+	_land_bounce_y = -0.032 * clampf(impact, 0.2, 1.0)
 
 
 func set_pending_seals(left_seal: Variant, right_seal: Variant) -> void:
@@ -540,6 +695,16 @@ func set_pending_seals(left_seal: Variant, right_seal: Variant) -> void:
 func set_held_spells(left_spell: Variant, right_spell: Variant) -> void:
 	left_spell_color = left_spell["color"] if left_spell != null else null
 	right_spell_color = right_spell["color"] if right_spell != null else null
+	left_spell_mode = _delivery_to_orb_mode(String(left_spell.get("delivery", "projectile"))) if left_spell != null else 0.0
+	right_spell_mode = _delivery_to_orb_mode(String(right_spell.get("delivery", "projectile"))) if right_spell != null else 0.0
+
+
+func _delivery_to_orb_mode(delivery: String) -> float:
+	if delivery in ["vortex", "crush", "seed", "supernova"]:
+		return 1.0
+	if delivery in ["wave", "chain", "hammer", "homing"]:
+		return 2.0
+	return 0.0
 
 
 func trigger_hand_sign(side: String, seal_id: int) -> void:
@@ -558,12 +723,14 @@ func trigger_dual_seal_synthesis(left_seal: int, right_seal: int, target_slot: S
 	_synth_color = spell_color
 
 
-func trigger_single_cast(side: String) -> void:
+func trigger_single_cast(side: String, delivery: String = "projectile") -> void:
 	_synthesis_timer = 0.0
 	if side == "left":
 		_cast_left_timer = CAST_SINGLE_DUR
+		_cast_left_delivery = delivery
 	else:
 		_cast_right_timer = CAST_SINGLE_DUR
+		_cast_right_delivery = delivery
 
 
 func trigger_fusion_cast(color: Color) -> void:
@@ -577,12 +744,12 @@ func trigger_fusion_cast(color: Color) -> void:
 func _resolve_effective_pose(is_left: bool) -> Variant:
 	if _fusion_timer > 0.0:
 		var norm := 1.0 - _fusion_timer / FUSION_DUR
-		return "fusion_charge" if norm < 0.36 else "fusion_blast"
+		return "fusion_charge" if norm < 0.375 else "fusion_blast"
 
 	var cast_t := _cast_left_timer if is_left else _cast_right_timer
 	if cast_t > 0.0:
 		var norm := 1.0 - cast_t / CAST_SINGLE_DUR
-		if norm >= 0.25:
+		if norm >= 0.22:
 			return "cast_release"
 
 	if _synthesis_timer > 0.0:
@@ -611,10 +778,11 @@ func get_effective_pose_keys() -> Dictionary:
 
 func update_hands(delta: float, move_speed: float, vertical_vel: float = 0.0, is_dashing: bool = false) -> void:
 	_time += delta
-	_bob_phase += delta * (6.2 + move_speed * 0.55)
+	_bob_phase += delta * (6.4 + move_speed * 0.52)
 	_sway *= exp(-10.0 * delta)
-	_air_offset_y = lerpf(_air_offset_y, clampf(-vertical_vel * 0.0032, -0.025, 0.025), 1.0 - exp(-10.0 * delta))
+	_air_offset_y = lerpf(_air_offset_y, clampf(-vertical_vel * 0.0028, -0.022, 0.022), 1.0 - exp(-10.0 * delta))
 	_land_bounce_y = lerpf(_land_bounce_y, 0.0, 1.0 - exp(-12.0 * delta))
+	_flick_timer = maxf(0.0, _flick_timer - delta)
 
 	_sign_left_timer = maxf(0.0, _sign_left_timer - delta)
 	_sign_right_timer = maxf(0.0, _sign_right_timer - delta)
@@ -626,62 +794,77 @@ func update_hands(delta: float, move_speed: float, vertical_vel: float = 0.0, is
 	var left_eff: Variant = _resolve_effective_pose(true)
 	var right_eff: Variant = _resolve_effective_pose(false)
 
-	_update_single_rig(left_rig, left_eff, left_spell_color, delta, move_speed, _sign_left_timer, _cast_left_timer, is_dashing)
-	_update_single_rig(right_rig, right_eff, right_spell_color, delta, move_speed, _sign_right_timer, _cast_right_timer, is_dashing)
+	_update_single_rig(left_rig, left_eff, left_spell_color, left_spell_mode, delta, move_speed, _sign_left_timer, _cast_left_timer, _cast_left_delivery, is_dashing)
+	_update_single_rig(right_rig, right_eff, right_spell_color, right_spell_mode, delta, move_speed, _sign_right_timer, _cast_right_timer, _cast_right_delivery, is_dashing)
 
-	var bmat := _bridge_sprite.material_override as StandardMaterial3D
+	# Dual-palm live energy tether during synthesis & fusion charge!
+	var l_palm := _bone_local_to_vm(left_rig, "middle-finger-metacarpal")
+	var r_palm := _bone_local_to_vm(right_rig, "middle-finger-metacarpal")
 	if _fusion_timer > 0.0:
 		var norm := 1.0 - _fusion_timer / FUSION_DUR
-		var p := sin(minf(1.0, norm / 0.45) * PI) if norm < 0.36 else maxf(0.0, 1.0 - (norm - 0.36) / 0.64)
-		bmat.albedo_color = Color(_fusion_color.r, _fusion_color.g, _fusion_color.b, p * 0.95)
-		_bridge_sprite.scale = Vector3(1.65 * (0.4 + p), 1.3 * (0.4 + p), 1.0)
-	elif _synthesis_timer > 0.0:
-		var elapsed := SYNTH_TOTAL_DUR - _synthesis_timer
-		if elapsed >= SYNTH_HOLD_SPLIT:
-			var c_t := (elapsed - SYNTH_HOLD_SPLIT) / (SYNTH_TOTAL_DUR - SYNTH_HOLD_SPLIT)
-			var p := sin(c_t * PI)
-			bmat.albedo_color = Color(_synth_color.r, _synth_color.g, _synth_color.b, p * 0.88)
-			_bridge_sprite.scale = Vector3(1.25 * p, 0.95 * p, 1.0)
+		if norm < 0.375:
+			var charge_t := norm / 0.375
+			_fusion_orb_mi.visible = true
+			_fusion_orb_mi.position = (l_palm + r_palm) * 0.5 + Vector3(0.0, 0.015, -0.025)
+			var sc := 0.55 + charge_t * 0.95
+			_fusion_orb_mi.scale = Vector3.ONE * sc
+			_fusion_orb_mat.set_shader_parameter("outer_color", _fusion_color)
+			_fusion_orb_mat.set_shader_parameter("core_color", Color("#fff9d6"))
+			_fusion_orb_mat.set_shader_parameter("intensity", 1.3 + charge_t * 0.65)
+			_tether_mat.albedo_color = Color(_fusion_color.r, _fusion_color.g, _fusion_color.b, 0.90)
+			_draw_lightning_ribbon(_tether_mesh, l_palm, r_palm, 0.009, 10, 0.014, 0.5)
 		else:
-			var h_t := elapsed / SYNTH_HOLD_SPLIT
-			bmat.albedo_color = Color(_synth_color.r, _synth_color.g, _synth_color.b, h_t * 0.36)
-			_bridge_sprite.scale = Vector3(0.75 * h_t, 0.55 * h_t, 1.0)
+			var blast_t := (norm - 0.375) / 0.625
+			_fusion_orb_mi.visible = blast_t < 0.30
+			_fusion_orb_mi.scale = Vector3.ONE * (1.5 + blast_t * 2.2)
+			_tether_mesh.clear_surfaces()
+	elif _synthesis_timer > 0.0:
+		_fusion_orb_mi.visible = false
+		var elapsed := SYNTH_TOTAL_DUR - _synthesis_timer
+		var p := sin(clampf(elapsed / SYNTH_TOTAL_DUR, 0.0, 1.0) * PI)
+		_tether_mat.albedo_color = Color(_synth_color.r, _synth_color.g, _synth_color.b, 0.88 * p)
+		_draw_lightning_ribbon(_tether_mesh, l_palm, r_palm, 0.007 * (0.4 + 0.6 * p), 10, 0.012, 1.7)
 	else:
-		bmat.albedo_color = Color(1, 1, 1, 0)
+		_fusion_orb_mi.visible = false
+		_tether_mesh.clear_surfaces()
 
 
 func _update_single_rig(
 	rig: Dictionary,
 	pose_key: Variant,
 	spell_color: Variant,
+	spell_mode: float,
 	delta: float,
 	move_speed: float,
 	sign_timer: float,
 	cast_timer: float,
+	cast_delivery: String,
 	is_dashing: bool
 ) -> void:
 	if rig.is_empty():
 		return
 	var is_left: bool = rig["is_left"]
 	var sign_val: float = rig["sign"]
-	var pose: Dictionary = SEAL_POSES.get(pose_key, SEAL_POSES["idle"])
-	var finger_speed := 26.0 if (sign_timer > 0.0 or cast_timer > 0.0 or _fusion_timer > 0.0) else 16.0
-	var alpha := 1.0 - exp(-finger_speed * delta)
-	var breathe := 0.04 * sin(_time * 4.2 + (0.0 if is_left else 1.3)) if (pose_key is String and pose_key == "cradle") else 0.0
+	var pdef: Dictionary = POSE_DEFS.get(pose_key, POSE_DEFS["idle"])
+	var showing_seal := pose_key is int
+	var speed_k := 26.0 if (sign_timer > 0.0 or cast_timer > 0.0 or _fusion_timer > 0.0) else 16.0
+	var alpha := 1.0 - exp(-speed_k * delta)
+	var breathe := 0.032 * sin(_time * 4.0 + (0.0 if is_left else 1.3)) if (pose_key is String and pose_key == "cradle") else 0.0
 
+	# 1. Animate all 25 WebXR bones smoothly
 	var skel: Skeleton3D = rig["skeleton"]
 	if skel != null and rig["g_rest"].has("wrist"):
 		var cur_delta: Dictionary = rig["cur_delta"]
-		var fingers_dict: Dictionary = pose["fingers"]
-		var spread_dict: Dictionary = pose["spread"]
+		var fingers_dict: Dictionary = pdef["fingers"]
+		var spread_dict: Dictionary = pdef["spread"]
 
 		var thumb_angles: Array = fingers_dict["thumb"]
 		var thumb_names := ["thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal"]
-		var thumb_spread := 0.16 * sign_val if (pose_key is int and pose_key == 0) else (0.22 * sign_val if (pose_key is int and pose_key == 3) else -0.06 * sign_val)
+		var thumb_spread := 0.22 * sign_val if (showing_seal and int(pose_key) == 0) else (0.24 * sign_val if (showing_seal and int(pose_key) == 3) else -0.06 * sign_val)
 		for i in range(3):
 			var bn: String = thumb_names[i]
 			if cur_delta.has(bn):
-				var c_val := float(thumb_angles[i]) + breathe * 0.5
+				var c_val := float(thumb_angles[i]) + breathe * 0.4
 				var tgt: Quaternion
 				if i == 0:
 					tgt = Quaternion.from_euler(Vector3(-c_val * 0.55, thumb_spread - sign_val * c_val * 0.45, -sign_val * c_val * 0.20))
@@ -728,122 +911,149 @@ func _update_single_rig(
 				skel.set_bone_pose_position(idx, gp.origin)
 				skel.set_bone_pose_rotation(idx, gp.basis.get_rotation_quaternion())
 
-	var bp: Vector3 = rig["base_pos"]
-	var woff: Vector3 = pose["wrist_offset"]
-	var wrot: Vector3 = pose["wrist_rot"]
-	var idle_x := sin(_time * 1.45 + (0.0 if is_left else 1.1)) * 0.005
-	var idle_y := cos(_time * 1.85 + (0.0 if is_left else 0.7)) * 0.006
-	var walk_amp := minf(1.0, move_speed / 7.5)
-	var bob_x := sin(_bob_phase) * 0.012 * walk_amp
-	var bob_y := absf(cos(_bob_phase)) * 0.014 * walk_amp
+	# 2. Interpolate Hero-Stage position AND per-pose 3/4 basis orientation!
+	var bp: Vector3 = pdef["pos"]
+	var idle_x := sin(_time * 1.45 + (0.0 if is_left else 1.1)) * 0.004
+	var idle_y := cos(_time * 1.85 + (0.0 if is_left else 0.7)) * 0.005
+	var walk_amp := minf(1.0, move_speed / 8.0)
+	var bob_x := sin(_bob_phase) * 0.011 * walk_amp
+	var bob_y := absf(cos(_bob_phase)) * 0.012 * walk_amp
 
-	var tx := bp.x + woff.x * -sign_val + idle_x + bob_x + _sway.x
-	var ty := bp.y + woff.y + idle_y - bob_y + _sway.y + _air_offset_y + _land_bounce_y
-	var tz := bp.z + woff.z
-
-	var rx := wrot.x
-	var ry := wrot.y * -sign_val
-	var rz := wrot.z * -sign_val
+	var tx := sign_val * bp.x + idle_x + bob_x + _sway.x
+	var ty := bp.y + idle_y - bob_y + _sway.y + _air_offset_y + _land_bounce_y
+	var tz := bp.z
+	var prx := 0.0
+	var pry := 0.0
+	var prz := 0.0
 
 	if is_dashing:
-		tz += 0.038
-		ty -= 0.018
-		rx += 0.16
+		tz += 0.036
+		ty -= 0.016
+		prx += 0.14
+
+	if _flick_timer > 0.0:
+		var fl := sin((_flick_timer / FLICK_DUR) * PI)
+		prz += sign_val * 0.14 * fl
+		ty += 0.012 * fl
 
 	if sign_timer > 0.0:
 		var snorm := 1.0 - sign_timer / SIGN_SNAP_DUR
-		if snorm < 0.35:
-			var dip := sin((snorm / 0.35) * PI)
-			ty -= 0.036 * dip
-			rx += 0.22 * dip
+		if snorm < 0.30:
+			var dip := sin((snorm / 0.30) * PI)
+			ty -= 0.026 * dip
+			prx += 0.18 * dip
 		else:
-			var pop := sin(((snorm - 0.35) / 0.65) * PI)
-			ty += 0.042 * pop
-			tz -= 0.025 * pop
-			rz += sign_val * 0.18 * pop
+			var pop := sin(((snorm - 0.30) / 0.70) * PI)
+			ty += 0.026 * pop
+			tz -= 0.020 * pop
+			prz += sign_val * 0.10 * pop
 
 	if _synthesis_timer > 0.0:
 		var elapsed := SYNTH_TOTAL_DUR - _synthesis_timer
-		if elapsed >= SYNTH_HOLD_SPLIT:
+		if elapsed < SYNTH_HOLD_SPLIT:
+			# Pull BOTH sealed hands close to center screen so you watch them combine!
+			var h_t := elapsed / SYNTH_HOLD_SPLIT
+			tx = lerpf(tx, sign_val * 0.090, h_t)
+			ty = lerpf(ty, -0.052, h_t * 0.7)
+		else:
 			var c_t := (elapsed - SYNTH_HOLD_SPLIT) / (SYNTH_TOTAL_DUR - SYNTH_HOLD_SPLIT)
 			var p := sin(c_t * PI)
-			tx += -sign_val * 0.095 * p
-			ty += 0.048 * p
-			rz += sign_val * 0.38 * p
+			tx = lerpf(tx, sign_val * 0.11, p * 0.6)
+			ty += 0.022 * p
 
 	if cast_timer > 0.0:
 		var norm := 1.0 - cast_timer / CAST_SINGLE_DUR
-		if norm < 0.25:
-			var wu := sin((norm / 0.25) * PI * 0.5)
-			tz += 0.04 * wu
-			rx += 0.18 * wu
+		if cast_delivery == "wave":
+			var push := sin(norm * PI)
+			tz -= 0.14 * push
+			ty += 0.025 * push
+			prx -= 0.18 * push
+		elif cast_delivery == "beam" or cast_delivery == "chain":
+			var hold := sin(minf(1.0, norm / 0.25) * PI * 0.5) * (1.0 - smoothstep(0.75, 1.0, norm))
+			tz -= 0.11 * hold
+			tx += sin(_time * 48.0) * 0.005 * hold
+			ty += cos(_time * 52.0) * 0.005 * hold
 		else:
-			var push := sin(((norm - 0.25) / 0.75) * PI)
-			tz -= 0.15 * push
-			ty += 0.045 * push
-			rx -= 0.44 * push
+			if norm < 0.22:
+				var wu := sin((norm / 0.22) * PI * 0.5)
+				tz += 0.042 * wu
+				prx += 0.18 * wu
+			else:
+				var push := sin(((norm - 0.22) / 0.78) * PI)
+				tz -= 0.15 * push
+				ty += 0.032 * push
+				prx -= 0.34 * push
 
 	if _fusion_timer > 0.0:
 		var norm := 1.0 - _fusion_timer / FUSION_DUR
-		if norm < 0.36:
-			var pull := norm / 0.36
-			tx = lerpf(tx, sign_val * 0.06, pull)
-			ty += 0.055 * pull
-			tz -= 0.02 * pull
-			rz += sign_val * 0.42 * pull
+		if norm < 0.375:
+			var pull := norm / 0.375
+			tx = lerpf(tx, sign_val * 0.058, pull)
+			ty = lerpf(ty, -0.048, pull)
+			tz -= 0.015 * pull
 		else:
-			var push := sin(((norm - 0.36) / 0.64) * PI)
-			tx = lerpf(tx, sign_val * 0.085, push)
-			ty += 0.052 * push
-			tz -= 0.11 * push
-			rx -= 0.14 * push
+			var push := sin(((norm - 0.375) / 0.625) * PI)
+			tz -= 0.12 * push
+			ty += 0.036 * push
+			prx -= 0.18 * push
 
 	var anchor: Node3D = rig["anchor"]
 	var pivot: Node3D = rig["pivot"]
+	var model_root: Node3D = rig["model_root"]
 	var palpha := 1.0 - exp(-18.0 * delta)
 	anchor.position = anchor.position.lerp(Vector3(tx, ty, tz), palpha)
-	pivot.rotation = pivot.rotation.lerp(Vector3(rx, ry, rz), palpha)
+	pivot.rotation = pivot.rotation.lerp(Vector3(prx, pry, prz), palpha)
 
-	# Drive obsidian gauntlet shader veins, gold rim, and GPU flames from active pose/seal
-	var showing_seal := pose_key is int
+	var tgt_q := _make_hand_basis(is_left, pdef["dir_fingers"], pdef["dir_palm"], 1.0).get_rotation_quaternion()
+	var tgt_sc: float = float(pdef["scale"])
+	var cur_q: Quaternion = (rig["cur_quat"] as Quaternion).slerp(tgt_q, palpha)
+	var cur_sc: float = lerpf(float(rig["cur_scale"]), tgt_sc, palpha)
+	rig["cur_quat"] = cur_q
+	rig["cur_scale"] = cur_sc
+	model_root.transform.basis = Basis(cur_q).scaled(Vector3.ONE * cur_sc)
+
+	# 3. Drive shader veins, compact rim flames, and live bone-tracked seal VFX!
 	var pal: Dictionary = ELEMENT_PALETTES.get(_selected_seal_id, ELEMENT_PALETTES[1])
 	var target_col: Color = pal["color"]
 	var target_core: Color = pal["core"]
 	var flame_mid: Color = pal["mid"]
 	var flame_edge: Color = pal["edge"]
-	var target_power := 1.45
-	var flame_ratio := 0.85
-	var flame_boost := 1.04
+	var target_power := 1.38 + _flow_level * 0.45
+	var flame_ratio := 0.72
+	var flame_boost := 1.0
 
 	if showing_seal:
-		var seal_pal: Dictionary = ELEMENT_PALETTES.get(int(pose_key), ELEMENT_PALETTES[1])
-		target_col = seal_pal["color"]
-		target_core = seal_pal["core"]
-		flame_mid = seal_pal["mid"]
-		flame_edge = seal_pal["edge"]
-		target_power = 1.78
-		flame_ratio = 0.50
-		flame_boost = 0.92
+		var sp: Dictionary = ELEMENT_PALETTES.get(int(pose_key), ELEMENT_PALETTES[1])
+		target_col = sp["color"]
+		target_core = sp["core"]
+		flame_mid = sp["mid"]
+		flame_edge = sp["edge"]
+		target_power = 1.68 + _flow_level * 0.35
+		flame_ratio = 0.20 # Keep all 5 fingers 100% unobstructed during seal gestures!
+		flame_boost = 0.85
 	elif pose_key is String and (pose_key == "fusion_charge" or pose_key == "fusion_blast"):
 		target_col = _fusion_color
-		target_core = Color(1.0, 0.96, 0.78)
+		target_core = Color("#fff8d6")
 		flame_mid = _fusion_color
 		flame_edge = _fusion_color.darkened(0.45)
-		target_power = 2.15
-		flame_ratio = 1.0
-		flame_boost = 1.08
+		target_power = 2.05
+		flame_ratio = 0.85
+		flame_boost = 1.05
 	elif spell_color != null:
 		target_col = spell_color
-		target_core = (spell_color as Color).lightened(0.50)
+		target_core = (spell_color as Color).lightened(0.52)
 		flame_mid = spell_color
 		flame_edge = (spell_color as Color).darkened(0.45)
-		target_power = 1.75 + sin(_time * 5.2) * 0.16
-		flame_ratio = 0.82
-		flame_boost = 0.98
+		target_power = 1.60 + _flow_level * 0.35 + sin(_time * 5.2) * 0.14
+		flame_ratio = 0.30
+		flame_boost = 0.90
+
+	if _flick_timer > 0.0:
+		target_power += 0.55
 
 	rig["cur_emissive"] = (rig["cur_emissive"] as Color).lerp(target_col, palpha)
 	rig["cur_core"] = (rig["cur_core"] as Color).lerp(target_core, palpha)
-	rig["emissive_power"] = lerpf(rig["emissive_power"], target_power, palpha)
+	rig["emissive_power"] = lerpf(float(rig["emissive_power"]), target_power, palpha)
 
 	var gmat: ShaderMaterial = rig["gauntlet_mat"]
 	gmat.set_shader_parameter("element_color", rig["cur_emissive"])
@@ -858,40 +1068,89 @@ func _update_single_rig(
 	fmat.set_shader_parameter("edge_color", flame_edge)
 	fmat.set_shader_parameter("emission_boost", flame_boost)
 
-	var seal_ring: Sprite3D = rig["seal_ring"]
-	var ring_mat: StandardMaterial3D = rig["ring_mat"]
-	if showing_seal:
-		var sc: Color = SpellDefinitions.SEALS[int(pose_key)]["color"]
-		ring_mat.albedo_color = Color(sc.r, sc.g, sc.b, lerpf(ring_mat.albedo_color.a, 0.85, palpha))
-		seal_ring.rotation.z += delta * 2.6 * sign_val
-		var rpulse := 1.0 + sin(_time * 8.0) * 0.08
-		seal_ring.scale = Vector3.ONE * rpulse
-	else:
-		ring_mat.albedo_color = Color(ring_mat.albedo_color.r, ring_mat.albedo_color.g, ring_mat.albedo_color.b, lerpf(ring_mat.albedo_color.a, 0.0, palpha))
-
-	var core_mat: StandardMaterial3D = rig["core_mat"]
-	var halo_mat: StandardMaterial3D = rig["halo_mat"]
+	# Bone-tracked live per-seal VFX!
+	var tip_flame: MeshInstance3D = rig["tip_flame"]
+	var arc_mi: MeshInstance3D = rig["arc_mi"]
+	var arc_mesh: ImmediateMesh = rig["arc_mesh"]
+	var spell_orb: MeshInstance3D = rig["spell_orb"]
+	var orb_mat: ShaderMaterial = rig["orb_mat"]
+	var seal_ring: MeshInstance3D = rig["seal_ring"]
+	var ring_mat: ShaderMaterial = rig["ring_mat"]
 	var sparks: GPUParticles3D = rig["sparks"]
 	var spark_mat: StandardMaterial3D = rig["spark_mat"]
 
+	var palm_pos := _bone_local_to_vm(rig, "middle-finger-metacarpal") + Vector3(0.0, 0.015, 0.020)
+	var palm_up_pos := _bone_local_to_vm(rig, "middle-finger-metacarpal") + Vector3(0.0, 0.056, -0.008)
+	sparks.position = palm_up_pos
+
+	tip_flame.visible = false
+	arc_mi.visible = false
+	seal_ring.visible = false
+	spell_orb.visible = false
+
 	if showing_seal:
-		var c: Color = SpellDefinitions.SEALS[int(pose_key)]["color"]
-		core_mat.albedo_color = Color(1.0, 1.0, 1.0, lerpf(core_mat.albedo_color.a, 0.32, palpha))
-		halo_mat.albedo_color = Color(c.r, c.g, c.b, lerpf(halo_mat.albedo_color.a, 0.42, palpha))
-		(rig["orb_core"] as Sprite3D).scale = Vector3.ONE * 0.72
-		(rig["orb_halo"] as Sprite3D).scale = Vector3.ONE * 0.82
-		spark_mat.albedo_color = Color(c.r, c.g, c.b, 0.80)
+		var sid := int(pose_key)
+		var sp: Dictionary = ELEMENT_PALETTES.get(sid, ELEMENT_PALETTES[1])
+		var sc_col: Color = sp["color"]
+		spark_mat.albedo_color = Color(sc_col.r, sc_col.g, sc_col.b, 0.85)
 		sparks.emitting = true
+
+		if sid == 0:
+			# KUVVET: crisp cyan geometric halo framing the wide-open pushing palm
+			seal_ring.visible = true
+			seal_ring.position = palm_pos + Vector3(-sign_val * 0.012, 0.056, -0.038)
+			seal_ring.scale = Vector3.ONE * 1.25
+			seal_ring.rotation.z += delta * 2.4 * sign_val
+			ring_mat.set_shader_parameter("primary_color", Color("#38bdf8"))
+			ring_mat.set_shader_parameter("accent_color", Color("#e0f2fe"))
+			ring_mat.set_shader_parameter("emission_boost", 1.25)
+		elif sid == 1:
+			# ALEV: blazing comic fingertip flame right above index+middle sword tips!
+			var idx_tip := _bone_local_to_vm(rig, "index-finger-tip")
+			var mid_tip := _bone_local_to_vm(rig, "middle-finger-tip")
+			tip_flame.visible = true
+			tip_flame.position = (idx_tip + mid_tip) * 0.5 + Vector3(0.0, 0.028, -0.005)
+			var f_pulse := 0.94 + sin(_time * 12.0) * 0.09
+			tip_flame.scale = Vector3.ONE * f_pulse
+		elif sid == 2:
+			# ŞOK: LIVE crackling 3D electric arc connecting index-finger-tip <-> pinky-finger-tip!
+			var idx_tip := _bone_local_to_vm(rig, "index-finger-tip")
+			var pnk_tip := _bone_local_to_vm(rig, "pinky-finger-tip")
+			arc_mi.visible = true
+			(rig["arc_mat"] as StandardMaterial3D).albedo_color = Color("#fef08a")
+			_draw_lightning_ribbon(arc_mesh, idx_tip, pnk_tip, 0.0048, 8, 0.010, 0.0 if is_left else 3.1)
+		elif sid == 3:
+			# GÖLGE: spinning void singularity right inside cupped palm-up claw!
+			spell_orb.visible = true
+			spell_orb.position = palm_up_pos
+			var pulse := 0.88 + sin(_time * 6.5) * 0.08
+			spell_orb.scale = Vector3.ONE * pulse
+			orb_mat.set_shader_parameter("core_color", Color("#e9d5ff"))
+			orb_mat.set_shader_parameter("outer_color", Color("#a855f7"))
+			orb_mat.set_shader_parameter("mode", 1.0)
+			orb_mat.set_shader_parameter("intensity", 1.35)
 	elif spell_color != null:
+		# Holding a forged base spell: swirling 3D volumetric orb nestled clearly above palm-up cradle!
 		var c: Color = spell_color
-		var pulse := 1.0 + sin(_time * 7.4 + (0.0 if is_left else 1.7)) * 0.14
-		core_mat.albedo_color = Color(1.0, 1.0, 1.0, lerpf(core_mat.albedo_color.a, 0.88, palpha))
-		halo_mat.albedo_color = Color(c.r, c.g, c.b, lerpf(halo_mat.albedo_color.a, 0.62, palpha))
-		(rig["orb_core"] as Sprite3D).scale = Vector3.ONE * pulse
-		(rig["orb_halo"] as Sprite3D).scale = Vector3.ONE * (pulse * 1.18)
+		var pulse := 0.95 + sin(_time * 6.8 + (0.0 if is_left else 1.7)) * 0.10
+		spell_orb.visible = true
+		spell_orb.position = palm_up_pos
+		spell_orb.scale = Vector3.ONE * pulse
+		orb_mat.set_shader_parameter("core_color", c.lightened(0.55))
+		orb_mat.set_shader_parameter("outer_color", c)
+		orb_mat.set_shader_parameter("mode", spell_mode)
+		orb_mat.set_shader_parameter("intensity", 1.32 + _flow_level * 0.25)
+
+		seal_ring.visible = true
+		seal_ring.position = palm_up_pos + Vector3(0.0, -0.004, -0.006)
+		seal_ring.scale = Vector3.ONE * (0.72 * pulse)
+		seal_ring.rotation.z += delta * 1.9 * sign_val
+		ring_mat.set_shader_parameter("primary_color", c)
+		ring_mat.set_shader_parameter("accent_color", c.lightened(0.6))
+		ring_mat.set_shader_parameter("emission_boost", 0.95)
+
 		spark_mat.albedo_color = Color(c.r, c.g, c.b, 0.92)
 		sparks.emitting = true
 	else:
-		core_mat.albedo_color = Color(1, 1, 1, lerpf(core_mat.albedo_color.a, 0.0, palpha))
-		halo_mat.albedo_color = Color(1, 1, 1, lerpf(halo_mat.albedo_color.a, 0.0, palpha))
 		sparks.emitting = false
+		arc_mesh.clear_surfaces()

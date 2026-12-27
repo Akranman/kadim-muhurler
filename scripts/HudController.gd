@@ -10,13 +10,13 @@ signal upgrade_picked(upgrade_id: String)
 signal seal_chip_clicked(seal_id: int)
 signal quality_cycle_requested()
 
-const COL_BG := Color(0.045, 0.06, 0.11, 0.86)
+const COL_BG := Color(0.045, 0.06, 0.11, 0.80)
 const COL_BG_SOLID := Color("#0b1020")
 const COL_GOLD := Color("#d8b058")
 const COL_GOLD_BRIGHT := Color("#f6d98a")
 const COL_IVORY := Color("#f4f6fc")
 const COL_MUTED := Color("#b0bdd6")
-const COL_DIM := Color("#6f7e9c")
+const COL_DIM := Color("#7a8aa8")
 const COL_BORDER := Color(0.70, 0.78, 0.96, 0.22)
 const COL_DANGER := Color("#ef4444")
 
@@ -35,6 +35,8 @@ var _gameover_stats: Label
 var _hp_bar: ProgressBar
 var _hp_label: Label
 var _dash_bar: ProgressBar
+var _flow_bar: ProgressBar
+var _flow_label: Label
 var _wave_label: Label
 var _enemies_label: Label
 var _timer_label: Label
@@ -44,6 +46,9 @@ var _start_quality_btn: Button
 var _pause_quality_btn: Button
 
 var _crosshair_lines: Array[ColorRect] = []
+var _crosshair_base_pos: Array[Vector2] = []
+var _crosshair_dirs: Array[Vector2] = []
+var _ch_spread := 0.0
 var _hitmarker_rect: ColorRect
 var _damage_flash: ColorRect
 var _banner_panel: PanelContainer
@@ -51,20 +56,16 @@ var _banner_tier: Label
 var _banner_name: Label
 var _banner_desc: Label
 
-var _left_slot: PanelContainer
-var _left_name: Label
-var _left_meta: Label
-var _right_slot: PanelContainer
-var _right_name: Label
-var _right_meta: Label
-var _fusion_panel: PanelContainer
-var _fusion_title: Label
-var _fusion_sub: Label
+# Crosshair-adjacent diegetic hand wings (leaves bottom-left & bottom-right 100% open!)
+var _left_wing: PanelContainer
+var _left_wing_lbl: Label
+var _left_wing_tag: Label
+var _right_wing: PanelContainer
+var _right_wing_lbl: Label
+var _right_wing_tag: Label
+var _fusion_pill: PanelContainer
+var _fusion_pill_lbl: Label
 
-var _pending_left_lbl: Label
-var _pending_left_panel: PanelContainer
-var _pending_right_lbl: Label
-var _pending_right_panel: PanelContainer
 var _seal_buttons: Array[Button] = []
 var _top_action_buttons: Array[Button] = []
 
@@ -72,8 +73,11 @@ var _dmg_container: Control
 var _floating_nums: Array[Dictionary] = []
 var _banner_timer := 0.0
 var _hitmarker_timer := 0.0
+var _hitmarker_dur := 0.14
 var _damage_flash_a := 0.0
 var _fps_timer := 0.0
+var _pulse_time := 0.0
+var _fusion_ready := false
 
 
 func _ready() -> void:
@@ -151,23 +155,30 @@ func _build_hud() -> void:
 	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_damage_flash)
 
-	# Floating 3D->2D damage numbers layer
+	# Floating 3D->2D damage numbers & reaction callouts
 	_dmg_container = Control.new()
 	_dmg_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_dmg_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_dmg_container)
 
-	# Crosshair
+	# Crosshair + diegetic side hand wings (SOL | + | SAĞ)
 	var ch := Control.new()
 	ch.set_anchors_preset(Control.PRESET_CENTER)
 	ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(ch)
 	var rects := [
-		Rect2(-12, -1, 7, 2),
-		Rect2(5, -1, 7, 2),
-		Rect2(-1, -12, 2, 7),
-		Rect2(-1, 5, 2, 7),
+		Rect2(-13, -1, 7, 2),
+		Rect2(6, -1, 7, 2),
+		Rect2(-1, -13, 2, 7),
+		Rect2(-1, 6, 2, 7),
 		Rect2(-2, -2, 4, 4),
+	]
+	var dirs := [
+		Vector2(-1, 0),
+		Vector2(1, 0),
+		Vector2(0, -1),
+		Vector2(0, 1),
+		Vector2.ZERO,
 	]
 	for idx in range(rects.size()):
 		var r: Rect2 = rects[idx]
@@ -181,15 +192,85 @@ func _build_hud() -> void:
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ch.add_child(line)
 		_crosshair_lines.append(line)
+		_crosshair_base_pos.append(r.position)
+		_crosshair_dirs.append(dirs[idx])
 
 	_hitmarker_rect = ColorRect.new()
-	_hitmarker_rect.position = Vector2(-9, -9)
-	_hitmarker_rect.size = Vector2(18, 18)
-	_hitmarker_rect.pivot_offset = Vector2(9, 9)
+	_hitmarker_rect.position = Vector2(-10, -10)
+	_hitmarker_rect.size = Vector2(20, 20)
+	_hitmarker_rect.pivot_offset = Vector2(10, 10)
 	_hitmarker_rect.rotation_degrees = 45.0
 	_hitmarker_rect.color = Color(1, 1, 1, 0)
 	_hitmarker_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ch.add_child(_hitmarker_rect)
+
+	# Diegetic Left Hand Wing (sits beside crosshair, grows leftward)
+	_left_wing = PanelContainer.new()
+	_left_wing.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_left_wing.position = Vector2(-50, -17)
+	_left_wing.custom_minimum_size = Vector2(82, 34)
+	_left_wing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_left_wing.add_theme_stylebox_override("panel", _make_style(Color(0.045, 0.06, 0.11, 0.48), COL_BORDER, 1, 8, 8, 3))
+	ch.add_child(_left_wing)
+	var lwv := VBoxContainer.new()
+	lwv.add_theme_constant_override("separation", 0)
+	lwv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_left_wing.add_child(lwv)
+	_left_wing_tag = Label.new()
+	_left_wing_tag.text = "SOL [LMB]"
+	_left_wing_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_left_wing_tag.add_theme_font_size_override("font_size", 9)
+	_left_wing_tag.add_theme_color_override("font_color", COL_DIM)
+	lwv.add_child(_left_wing_tag)
+	_left_wing_lbl = Label.new()
+	_left_wing_lbl.text = "—"
+	_left_wing_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_left_wing_lbl.add_theme_font_size_override("font_size", 11)
+	_left_wing_lbl.add_theme_color_override("font_color", COL_IVORY)
+	lwv.add_child(_left_wing_lbl)
+
+	# Diegetic Right Hand Wing (sits beside crosshair, grows rightward)
+	_right_wing = PanelContainer.new()
+	_right_wing.grow_horizontal = Control.GROW_DIRECTION_END
+	_right_wing.position = Vector2(50, -17)
+	_right_wing.custom_minimum_size = Vector2(82, 34)
+	_right_wing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_right_wing.add_theme_stylebox_override("panel", _make_style(Color(0.045, 0.06, 0.11, 0.48), COL_BORDER, 1, 8, 8, 3))
+	ch.add_child(_right_wing)
+	var rwv := VBoxContainer.new()
+	rwv.add_theme_constant_override("separation", 0)
+	rwv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_right_wing.add_child(rwv)
+	_right_wing_tag = Label.new()
+	_right_wing_tag.text = "SAĞ [RMB]"
+	_right_wing_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_right_wing_tag.add_theme_font_size_override("font_size", 9)
+	_right_wing_tag.add_theme_color_override("font_color", COL_DIM)
+	rwv.add_child(_right_wing_tag)
+	_right_wing_lbl = Label.new()
+	_right_wing_lbl.text = "—"
+	_right_wing_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_right_wing_lbl.add_theme_font_size_override("font_size", 11)
+	_right_wing_lbl.add_theme_color_override("font_color", COL_IVORY)
+	rwv.add_child(_right_wing_lbl)
+
+	# Fusion Ready Pill below crosshair (hidden unless both hands hold spells!)
+	_fusion_pill = PanelContainer.new()
+	_fusion_pill.set_anchors_preset(Control.PRESET_CENTER)
+	_fusion_pill.offset_left = -128
+	_fusion_pill.offset_right = 128
+	_fusion_pill.offset_top = 42
+	_fusion_pill.offset_bottom = 68
+	_fusion_pill.visible = false
+	_fusion_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fusion_pill.add_theme_stylebox_override("panel", _make_style(Color(0.24, 0.17, 0.06, 0.88), COL_GOLD_BRIGHT, 2, 10, 12, 3))
+	_hud_root.add_child(_fusion_pill)
+	_fusion_pill_lbl = Label.new()
+	_fusion_pill_lbl.text = "[F] BİRLEŞTİR"
+	_fusion_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fusion_pill_lbl.add_theme_font_size_override("font_size", 13)
+	_fusion_pill_lbl.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+	_fusion_pill.add_child(_fusion_pill_lbl)
 
 	# Top MarginContainer
 	var top_margin := MarginContainer.new()
@@ -206,9 +287,9 @@ func _build_hud() -> void:
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_margin.add_child(top_row)
 
-	# Vitals Card
+	# Vitals + Dash + Kadim Akış (Flow) Card
 	var vital_panel := PanelContainer.new()
-	vital_panel.custom_minimum_size = Vector2(235, 0)
+	vital_panel.custom_minimum_size = Vector2(246, 0)
 	vital_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 10))
 	top_row.add_child(vital_panel)
 
@@ -256,6 +337,24 @@ func _build_hud() -> void:
 	_dash_bar.add_theme_stylebox_override("fill", _make_style(Color("#38bdf8"), Color.TRANSPARENT, 0, 3, 0, 0))
 	dash_row.add_child(_dash_bar)
 
+	var flow_row := HBoxContainer.new()
+	flow_row.add_theme_constant_override("separation", 8)
+	vvbox.add_child(flow_row)
+	_flow_label = Label.new()
+	_flow_label.text = "AKIŞ · x1.00"
+	_flow_label.add_theme_font_size_override("font_size", 10)
+	_flow_label.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+	flow_row.add_child(_flow_label)
+	_flow_bar = ProgressBar.new()
+	_flow_bar.show_percentage = false
+	_flow_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_flow_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_flow_bar.custom_minimum_size = Vector2(0, 5)
+	_flow_bar.value = 0
+	_flow_bar.add_theme_stylebox_override("background", _make_style(Color(1, 1, 1, 0.08), Color.TRANSPARENT, 0, 3, 0, 0))
+	_flow_bar.add_theme_stylebox_override("fill", _make_style(Color("#f59e0b"), Color.TRANSPARENT, 0, 3, 0, 0))
+	flow_row.add_child(_flow_bar)
+
 	var sp1 := Control.new()
 	sp1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp1.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -295,7 +394,7 @@ func _build_hud() -> void:
 
 	# Score & Actions
 	var score_panel := PanelContainer.new()
-	score_panel.custom_minimum_size = Vector2(235, 0)
+	score_panel.custom_minimum_size = Vector2(236, 0)
 	score_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 9))
 	top_row.add_child(score_panel)
 	var svbox := VBoxContainer.new()
@@ -335,16 +434,16 @@ func _build_hud() -> void:
 	act_row.add_child(p_btn)
 	_top_action_buttons.append(p_btn)
 
-	# Combo Announcement Banner
+	# Combo Announcement Banner (compact below wave card)
 	_banner_panel = PanelContainer.new()
 	_banner_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_banner_panel.offset_left = -210
-	_banner_panel.offset_right = 210
-	_banner_panel.offset_top = 92
-	_banner_panel.offset_bottom = 166
+	_banner_panel.offset_left = -205
+	_banner_panel.offset_right = 205
+	_banner_panel.offset_top = 86
+	_banner_panel.offset_bottom = 152
 	_banner_panel.visible = false
 	_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_banner_panel.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.05, 0.04, 0.92), COL_GOLD, 1, 10, 22, 8))
+	_banner_panel.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.05, 0.04, 0.90), COL_GOLD, 1, 10, 20, 7))
 	_hud_root.add_child(_banner_panel)
 
 	var bvbox := VBoxContainer.new()
@@ -352,181 +451,52 @@ func _build_hud() -> void:
 	_banner_panel.add_child(bvbox)
 	_banner_tier = Label.new()
 	_banner_tier.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_tier.add_theme_font_size_override("font_size", 11)
+	_banner_tier.add_theme_font_size_override("font_size", 10)
 	_banner_tier.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
 	bvbox.add_child(_banner_tier)
 	_banner_name = Label.new()
 	_banner_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_name.add_theme_font_size_override("font_size", 21)
+	_banner_name.add_theme_font_size_override("font_size", 19)
 	_banner_name.add_theme_color_override("font_color", COL_IVORY)
 	bvbox.add_child(_banner_name)
 	_banner_desc = Label.new()
 	_banner_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_desc.add_theme_font_size_override("font_size", 12)
+	_banner_desc.add_theme_font_size_override("font_size", 11)
 	_banner_desc.add_theme_color_override("font_color", COL_MUTED)
 	bvbox.add_child(_banner_desc)
 
-	# Bottom MarginContainer (Q / F / E Slots + Seal Bar)
-	var bot_margin := MarginContainer.new()
-	bot_margin.anchor_left = 0.0
-	bot_margin.anchor_right = 1.0
-	bot_margin.anchor_top = 1.0
-	bot_margin.anchor_bottom = 1.0
-	bot_margin.offset_left = 0.0
-	bot_margin.offset_right = 0.0
-	bot_margin.offset_top = -150.0
-	bot_margin.offset_bottom = -10.0
-	bot_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bot_margin.add_theme_constant_override("margin_left", 16)
-	bot_margin.add_theme_constant_override("margin_right", 16)
-	bot_margin.add_theme_constant_override("margin_bottom", 4)
-	bot_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(bot_margin)
+	# Ultra-slim centered bottom 4-seal bar (~428x44px)
+	# Leaves bottom-left & bottom-right 100% open for hero gauntlets, 3D cuffs & forearms!
+	var seal_dock := PanelContainer.new()
+	seal_dock.anchor_left = 0.5
+	seal_dock.anchor_right = 0.5
+	seal_dock.anchor_top = 1.0
+	seal_dock.anchor_bottom = 1.0
+	seal_dock.offset_left = -218
+	seal_dock.offset_right = 218
+	seal_dock.offset_top = -54
+	seal_dock.offset_bottom = -10
+	seal_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	seal_dock.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.055, 0.10, 0.72), COL_BORDER, 1, 10, 6, 4))
+	_hud_root.add_child(seal_dock)
 
-	var bot_vbox := VBoxContainer.new()
-	bot_vbox.alignment = BoxContainer.ALIGNMENT_END
-	bot_vbox.add_theme_constant_override("separation", 8)
-	bot_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bot_margin.add_child(bot_vbox)
-
-	var hands_row := HBoxContainer.new()
-	hands_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hands_row.add_theme_constant_override("separation", 10)
-	hands_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bot_vbox.add_child(hands_row)
-
-	# Left Slot [Q]
-	_left_slot = PanelContainer.new()
-	_left_slot.custom_minimum_size = Vector2(240, 0)
-	_left_slot.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 8))
-	hands_row.add_child(_left_slot)
-	var lv := VBoxContainer.new()
-	_left_slot.add_child(lv)
-	var lh := Label.new()
-	lh.text = "[Q] SOL EL BÜYÜSÜ"
-	lh.add_theme_font_size_override("font_size", 10)
-	lh.add_theme_color_override("font_color", COL_GOLD)
-	lv.add_child(lh)
-	_left_name = Label.new()
-	_left_name.text = "Boş"
-	_left_name.add_theme_font_size_override("font_size", 15)
-	_left_name.add_theme_color_override("font_color", COL_IVORY)
-	lv.add_child(_left_name)
-	_left_meta = Label.new()
-	_left_meta.text = "İki el mühürlendiğinde dolar"
-	_left_meta.add_theme_font_size_override("font_size", 11)
-	_left_meta.add_theme_color_override("font_color", COL_MUTED)
-	lv.add_child(_left_meta)
-
-	# Center Fusion Bridge [F]
-	_fusion_panel = PanelContainer.new()
-	_fusion_panel.custom_minimum_size = Vector2(235, 0)
-	_fusion_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 8))
-	hands_row.add_child(_fusion_panel)
-	var fv := VBoxContainer.new()
-	fv.alignment = BoxContainer.ALIGNMENT_CENTER
-	_fusion_panel.add_child(fv)
-	_fusion_title = Label.new()
-	_fusion_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_fusion_title.text = "BİRLEŞİM BEKLENİYOR"
-	_fusion_title.add_theme_font_size_override("font_size", 12)
-	_fusion_title.add_theme_color_override("font_color", COL_MUTED)
-	fv.add_child(_fusion_title)
-	_fusion_sub = Label.new()
-	_fusion_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_fusion_sub.text = "İki elde de büyü tut [F]"
-	_fusion_sub.add_theme_font_size_override("font_size", 11)
-	_fusion_sub.add_theme_color_override("font_color", COL_DIM)
-	fv.add_child(_fusion_sub)
-
-	# Right Slot [E]
-	_right_slot = PanelContainer.new()
-	_right_slot.custom_minimum_size = Vector2(240, 0)
-	_right_slot.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 8))
-	hands_row.add_child(_right_slot)
-	var rv := VBoxContainer.new()
-	_right_slot.add_child(rv)
-	var rh := Label.new()
-	rh.text = "[E] SAĞ EL BÜYÜSÜ"
-	rh.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	rh.add_theme_font_size_override("font_size", 10)
-	rh.add_theme_color_override("font_color", COL_GOLD)
-	rv.add_child(rh)
-	_right_name = Label.new()
-	_right_name.text = "Boş"
-	_right_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_right_name.add_theme_font_size_override("font_size", 15)
-	_right_name.add_theme_color_override("font_color", COL_IVORY)
-	rv.add_child(_right_name)
-	_right_meta = Label.new()
-	_right_meta.text = "2. temel büyü burada bekler"
-	_right_meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_right_meta.add_theme_font_size_override("font_size", 11)
-	_right_meta.add_theme_color_override("font_color", COL_MUTED)
-	rv.add_child(_right_meta)
-
-	# Seals dock
-	var seals_row := HBoxContainer.new()
-	seals_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	seals_row.add_theme_constant_override("separation", 10)
-	bot_vbox.add_child(seals_row)
-
-	_pending_left_panel = PanelContainer.new()
-	_pending_left_panel.custom_minimum_size = Vector2(130, 0)
-	_pending_left_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 8, 10, 6))
-	seals_row.add_child(_pending_left_panel)
-	var plv := VBoxContainer.new()
-	_pending_left_panel.add_child(plv)
-	var plt := Label.new()
-	plt.text = "SOL [LMB]"
-	plt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	plt.add_theme_font_size_override("font_size", 10)
-	plt.add_theme_color_override("font_color", COL_DIM)
-	plv.add_child(plt)
-	_pending_left_lbl = Label.new()
-	_pending_left_lbl.text = "—"
-	_pending_left_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_pending_left_lbl.add_theme_font_size_override("font_size", 12)
-	_pending_left_lbl.add_theme_color_override("font_color", COL_IVORY)
-	plv.add_child(_pending_left_lbl)
-
-	var bar_panel := PanelContainer.new()
-	bar_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 8, 6))
-	seals_row.add_child(bar_panel)
 	var bar_h := HBoxContainer.new()
+	bar_h.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar_h.add_theme_constant_override("separation", 6)
-	bar_panel.add_child(bar_h)
+	bar_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	seal_dock.add_child(bar_h)
 
 	for s in SpellDefinitions.SEALS:
 		var sid: int = int(s["id"])
 		var btn := Button.new()
-		btn.text = "%d  %s  %s" % [sid + 1, s["symbol"], s["name"]]
+		btn.text = "%d %s %s" % [sid + 1, s["symbol"], s["name"]]
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(110, 38)
-		btn.add_theme_font_size_override("font_size", 12)
+		btn.custom_minimum_size = Vector2(101, 34)
+		btn.add_theme_font_size_override("font_size", 11)
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn.pressed.connect(func(): seal_chip_clicked.emit(sid))
 		bar_h.add_child(btn)
 		_seal_buttons.append(btn)
-
-	_pending_right_panel = PanelContainer.new()
-	_pending_right_panel.custom_minimum_size = Vector2(130, 0)
-	_pending_right_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 8, 10, 6))
-	seals_row.add_child(_pending_right_panel)
-	var prv := VBoxContainer.new()
-	_pending_right_panel.add_child(prv)
-	var prt := Label.new()
-	prt.text = "SAĞ [RMB]"
-	prt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	prt.add_theme_font_size_override("font_size", 10)
-	prt.add_theme_color_override("font_color", COL_DIM)
-	prv.add_child(prt)
-	_pending_right_lbl = Label.new()
-	_pending_right_lbl.text = "—"
-	_pending_right_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_pending_right_lbl.add_theme_font_size_override("font_size", 12)
-	_pending_right_lbl.add_theme_color_override("font_color", COL_IVORY)
-	prv.add_child(_pending_right_lbl)
 
 
 func _build_start_overlay() -> void:
@@ -541,7 +511,7 @@ func _build_start_overlay() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(640, 0)
-	card.add_theme_stylebox_override("panel", _make_style(Color(0.09, 0.08, 0.07, 0.96), COL_GOLD, 1, 14, 34, 32))
+	card.add_theme_stylebox_override("panel", _make_style(Color(0.09, 0.08, 0.07, 0.96), COL_GOLD, 1, 14, 34, 30))
 	center.add_child(card)
 
 	var v := VBoxContainer.new()
@@ -557,7 +527,7 @@ func _build_start_overlay() -> void:
 	v.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "Sol ve sağ elinle 4 kadim mührü birleştir, avucunda iki temel büyü tut ve [F] tuşuyla kombine büyüleri düşman dalgalarına sal! (Godot 4.3 · Hazır .glb Modeller)"
+	sub.text = "Her elin farklı parmak mührünü okunaklı biçimde birleştir, element reaksiyonları ve Kadim Akış kombolarıyla düşman dalgalarını parçala! (v0.6.0 · Godot 4.3)"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.add_theme_font_size_override("font_size", 14)
@@ -573,8 +543,8 @@ func _build_start_overlay() -> void:
 	var hints := [
 		["Scroll / Orta Tık / 1-4", "Mühür Değiştir"],
 		["Sol Tık / Sağ Tık", "Sol / Sağ El Mühürle"],
-		["Q / E", "Tekli Büyü Ateşle"],
-		["F", "İki Eli Birleştir & Ateşle"],
+		["Q / E", "Büyü veya Mühür Kıvılcımı"],
+		["F / R", "İki Eli Birleştir & Ateşle"],
 		["WASD · Shift · Space", "Hareket · Atılma · Zıpla"],
 		["Tab / K · Esc / P", "Mühür Kitabı · Duraklat"],
 	]
@@ -660,7 +630,7 @@ func _build_grimoire_overlay() -> void:
 	var hdr := HBoxContainer.new()
 	v.add_child(hdr)
 	var title := Label.new()
-	title.text = "MÜHÜR KİTABI — TARİFLER & KEŞİFLER"
+	title.text = "MÜHÜR KİTABI — TARİFLER & REAKSİYONLAR"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
@@ -781,6 +751,41 @@ func render_grimoire(discovered_base: Dictionary, discovered_fusions: Dictionary
 	for c in _grimoire_list.get_children():
 		c.queue_free()
 
+	var h0 := Label.new()
+	h0.text = "ELEMENT REAKSİYONLARI (DÜŞMAN ÜZERİNDE İŞARET + 2. ELEMENT)"
+	h0.add_theme_font_size_override("font_size", 14)
+	h0.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+	_grimoire_list.add_child(h0)
+
+	var g0 := GridContainer.new()
+	g0.columns = 2
+	g0.add_theme_constant_override("h_separation", 8)
+	g0.add_theme_constant_override("v_separation", 6)
+	_grimoire_list.add_child(g0)
+	var rx_rows := [
+		["AŞIRI YÜK! (ALEV + ŞOK)", "Alan patlaması & geri savurma", Color("#fb923c")],
+		["PARÇALANMA! (GÖLGE + KUVVET)", "1.75× kritik hasar patlaması", Color("#7dd3fc")],
+		["TUTULMA! (GÖLGE + ALEV)", "Düşmanları çeker ve 4s yakar", Color("#e879f9")],
+		["ARK FIRTINA! (KUVVET + ŞOK)", "2 hedefe zincir yıldırım + sersemletme", Color("#fde047")],
+	]
+	for rx in rx_rows:
+		var rp := PanelContainer.new()
+		rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rp.add_theme_stylebox_override("panel", _make_style(Color(1, 1, 1, 0.04), rx[2], 1, 8, 10, 6))
+		var rv := VBoxContainer.new()
+		rp.add_child(rv)
+		var rl1 := Label.new()
+		rl1.text = rx[0]
+		rl1.add_theme_font_size_override("font_size", 12)
+		rl1.add_theme_color_override("font_color", rx[2])
+		rv.add_child(rl1)
+		var rl2 := Label.new()
+		rl2.text = rx[1]
+		rl2.add_theme_font_size_override("font_size", 11)
+		rl2.add_theme_color_override("font_color", COL_MUTED)
+		rv.add_child(rl2)
+		g0.add_child(rp)
+
 	var h1 := Label.new()
 	h1.text = "1. AŞAMA — 10 TEMEL BÜYÜ (SOL TIK + SAĞ TIK)"
 	h1.add_theme_font_size_override("font_size", 14)
@@ -883,6 +888,25 @@ func update_vitals(hp: float, max_hp: float, dash_ratio: float) -> void:
 	_dash_bar.value = clampf(dash_ratio * 100.0, 0.0, 100.0)
 
 
+func update_flow(flow_value: float, multiplier: float, combo_count: int) -> void:
+	if _flow_bar == null or _flow_label == null:
+		return
+	_flow_bar.value = clampf(flow_value, 0.0, 100.0)
+	if combo_count > 0:
+		_flow_label.text = "AKIŞ · x%.2f · %d kombo" % [multiplier, combo_count]
+	else:
+		_flow_label.text = "AKIŞ · x%.2f" % multiplier
+	var col := Color("#7dd3fc")
+	if multiplier >= 1.6:
+		col = Color("#fb7185")
+	elif multiplier >= 1.35:
+		col = Color("#fb923c")
+	elif multiplier >= 1.15:
+		col = Color("#facc15")
+	_flow_label.add_theme_color_override("font_color", col if flow_value > 0.0 else COL_MUTED)
+	_flow_bar.add_theme_stylebox_override("fill", _make_style(col, Color.TRANSPARENT, 0, 3, 0, 0))
+
+
 func update_wave(wave: int, enemies_left: int, timer_msg: String = "") -> void:
 	_wave_label.text = "DALGA %d" % wave
 	_enemies_label.text = "%d düşman" % enemies_left
@@ -903,63 +927,67 @@ func update_spell_state(st: Dictionary) -> void:
 		var b := _seal_buttons[i]
 		var sc: Color = SpellDefinitions.SEALS[i]["color"]
 		if i == active:
-			b.add_theme_stylebox_override("normal", _make_style(Color(sc.r, sc.g, sc.b, 0.22), sc, 2, 8, 8, 4))
+			b.add_theme_stylebox_override("normal", _make_style(Color(sc.r, sc.g, sc.b, 0.28), sc, 2, 7, 6, 3))
 			b.add_theme_color_override("font_color", COL_IVORY)
 		else:
-			b.add_theme_stylebox_override("normal", _make_style(Color(1, 1, 1, 0.03), Color.TRANSPARENT, 1, 8, 8, 4))
+			b.add_theme_stylebox_override("normal", _make_style(Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.06), 1, 7, 6, 3))
 			b.add_theme_color_override("font_color", COL_MUTED)
 
 	var pl: Variant = st["pending_left_seal"]
-	if pl != null:
-		var s := SpellDefinitions.SEALS[int(pl)]
-		_pending_left_lbl.text = "%s %s" % [s["symbol"], s["name"]]
-		_pending_left_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, s["color"], 1, 8, 10, 6))
-	else:
-		_pending_left_lbl.text = "—"
-		_pending_left_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 8, 10, 6))
-
 	var pr: Variant = st["pending_right_seal"]
-	if pr != null:
-		var s := SpellDefinitions.SEALS[int(pr)]
-		_pending_right_lbl.text = "%s %s" % [s["symbol"], s["name"]]
-		_pending_right_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, s["color"], 1, 8, 10, 6))
-	else:
-		_pending_right_lbl.text = "—"
-		_pending_right_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 8, 10, 6))
-
 	var ls: Variant = st["left_spell"]
-	if ls != null:
-		_left_name.text = ls["name"]
-		_left_meta.text = ls["short"]
-		_left_slot.add_theme_stylebox_override("panel", _make_style(COL_BG, ls["color"], 2, 10, 14, 8))
-	else:
-		_left_name.text = "Boş"
-		_left_meta.text = "İki el mühürlendiğinde dolar"
-		_left_slot.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 8))
-
 	var rs: Variant = st["right_spell"]
-	if rs != null:
-		_right_name.text = rs["name"]
-		_right_meta.text = rs["short"]
-		_right_slot.add_theme_stylebox_override("panel", _make_style(COL_BG, rs["color"], 2, 10, 14, 8))
+
+	# Left diegetic wing beside crosshair
+	if ls != null:
+		_left_wing_tag.text = "[Q] ATEŞLE"
+		_left_wing_tag.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+		_left_wing_lbl.text = ls["name"]
+		_left_wing_lbl.add_theme_color_override("font_color", ls["color"])
+		_left_wing.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.07, 0.13, 0.84), ls["color"], 2, 8, 10, 4))
+	elif pl != null:
+		var s := SpellDefinitions.SEALS[int(pl)]
+		_left_wing_tag.text = "SOL MÜHÜR"
+		_left_wing_tag.add_theme_color_override("font_color", s["color"])
+		_left_wing_lbl.text = "%s %s" % [s["symbol"], s["name"]]
+		_left_wing_lbl.add_theme_color_override("font_color", COL_IVORY)
+		_left_wing.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.07, 0.13, 0.80), s["color"], 1, 8, 10, 4))
 	else:
-		_right_name.text = "Boş"
-		_right_meta.text = "2. temel büyü burada bekler"
-		_right_slot.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 14, 8))
+		_left_wing_tag.text = "SOL [LMB]"
+		_left_wing_tag.add_theme_color_override("font_color", COL_DIM)
+		_left_wing_lbl.text = "[Q] Kıvılcım"
+		_left_wing_lbl.add_theme_color_override("font_color", COL_MUTED)
+		_left_wing.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.055, 0.10, 0.50), COL_BORDER, 1, 8, 10, 4))
+
+	# Right diegetic wing beside crosshair
+	if rs != null:
+		_right_wing_tag.text = "[E] ATEŞLE"
+		_right_wing_tag.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+		_right_wing_lbl.text = rs["name"]
+		_right_wing_lbl.add_theme_color_override("font_color", rs["color"])
+		_right_wing.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.07, 0.13, 0.84), rs["color"], 2, 8, 10, 4))
+	elif pr != null:
+		var s := SpellDefinitions.SEALS[int(pr)]
+		_right_wing_tag.text = "SAĞ MÜHÜR"
+		_right_wing_tag.add_theme_color_override("font_color", s["color"])
+		_right_wing_lbl.text = "%s %s" % [s["symbol"], s["name"]]
+		_right_wing_lbl.add_theme_color_override("font_color", COL_IVORY)
+		_right_wing.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.07, 0.13, 0.80), s["color"], 1, 8, 10, 4))
+	else:
+		_right_wing_tag.text = "SAĞ [RMB]"
+		_right_wing_tag.add_theme_color_override("font_color", COL_DIM)
+		_right_wing_lbl.text = "[E] Kıvılcım"
+		_right_wing_lbl.add_theme_color_override("font_color", COL_MUTED)
+		_right_wing.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.055, 0.10, 0.50), COL_BORDER, 1, 8, 10, 4))
 
 	var pf: Variant = st["predicted_fusion"]
+	_fusion_ready = (pf != null)
 	if pf != null:
-		_fusion_title.text = "[F] %s" % pf["name"]
-		_fusion_title.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
-		_fusion_sub.text = "BİRLEŞTİR & ATEŞLE!"
-		_fusion_sub.add_theme_color_override("font_color", COL_IVORY)
-		_fusion_panel.add_theme_stylebox_override("panel", _make_style(Color(0.24, 0.17, 0.07, 0.94), COL_GOLD_BRIGHT, 2, 10, 16, 8))
+		_fusion_pill_lbl.text = "[F] BİRLEŞTİR · %s" % pf["name"]
+		_fusion_pill.add_theme_stylebox_override("panel", _make_style(Color(0.24, 0.16, 0.06, 0.92), pf["color"], 2, 10, 14, 4))
+		_fusion_pill.visible = true
 	else:
-		_fusion_title.text = "BİRLEŞİM BEKLENİYOR"
-		_fusion_title.add_theme_color_override("font_color", COL_MUTED)
-		_fusion_sub.text = "İki elde de büyü tut [F]"
-		_fusion_sub.add_theme_color_override("font_color", COL_DIM)
-		_fusion_panel.add_theme_stylebox_override("panel", _make_style(COL_BG, COL_BORDER, 1, 10, 16, 8))
+		_fusion_pill.visible = false
 
 
 func show_banner(tier: String, title: String, desc: String, color: Color) -> void:
@@ -967,14 +995,23 @@ func show_banner(tier: String, title: String, desc: String, color: Color) -> voi
 	_banner_tier.add_theme_color_override("font_color", color)
 	_banner_name.text = title
 	_banner_desc.text = desc
-	_banner_panel.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.05, 0.04, 0.92), color, 1, 10, 22, 8))
+	_banner_panel.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.05, 0.04, 0.90), color, 1, 10, 20, 7))
 	_banner_panel.visible = true
-	_banner_timer = 2.4
+	_banner_timer = 2.2
 
 
-func flash_hitmarker() -> void:
-	_hitmarker_timer = 0.12
-	_hitmarker_rect.color = Color(1.0, 0.95, 0.85, 0.88)
+func flash_hitmarker(is_crit: bool = false) -> void:
+	_hitmarker_dur = 0.16 if is_crit else 0.12
+	_hitmarker_timer = _hitmarker_dur
+	_ch_spread = maxf(_ch_spread, 5.5 if is_crit else 3.2)
+	_hitmarker_rect.color = Color("#fde047") if is_crit else Color(1.0, 0.95, 0.85, 0.88)
+
+
+func flash_kill_hitmarker() -> void:
+	_hitmarker_dur = 0.22
+	_hitmarker_timer = _hitmarker_dur
+	_ch_spread = maxf(_ch_spread, 7.5)
+	_hitmarker_rect.color = Color("#f43f5e")
 
 
 func flash_damage() -> void:
@@ -997,6 +1034,27 @@ func spawn_damage_number(world_pos: Vector3, value: int, is_crit: bool, color: C
 		"jx": randf_range(-20.0, 20.0),
 		"age": 0.0,
 		"dur": 0.78,
+		"rise": 1.45,
+	})
+
+
+func spawn_reaction_callout(world_pos: Vector3, title: String, color: Color) -> void:
+	var lbl := Label.new()
+	lbl.text = title
+	lbl.add_theme_font_size_override("font_size", 20)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_shadow_color", Color.BLACK)
+	lbl.add_theme_constant_override("shadow_offset_x", 2)
+	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dmg_container.add_child(lbl)
+	_floating_nums.append({
+		"lbl": lbl,
+		"pos": world_pos,
+		"jx": -46.0,
+		"age": 0.0,
+		"dur": 1.15,
+		"rise": 1.9,
 	})
 
 
@@ -1009,6 +1067,7 @@ func set_quality_label(label: String) -> void:
 
 
 func _process(delta: float) -> void:
+	_pulse_time += delta
 	_fps_timer += delta
 	if _fps_timer >= 0.25:
 		_fps_timer = 0.0
@@ -1017,6 +1076,14 @@ func _process(delta: float) -> void:
 			_fps_label.text = "%d FPS" % fps
 			_fps_label.add_theme_color_override("font_color", Color("#4ade80") if fps >= 55 else (Color("#facc15") if fps >= 30 else Color("#f87171")))
 
+	if _ch_spread > 0.01:
+		_ch_spread = maxf(0.0, _ch_spread - delta * 24.0)
+	for i in range(_crosshair_lines.size()):
+		_crosshair_lines[i].position = _crosshair_base_pos[i] + _crosshair_dirs[i] * _ch_spread
+
+	if _fusion_ready and _fusion_pill != null and _fusion_pill.visible:
+		_fusion_pill.modulate.a = 0.85 + sin(_pulse_time * 6.5) * 0.15
+
 	if _banner_timer > 0.0:
 		_banner_timer -= delta
 		if _banner_timer <= 0.0:
@@ -1024,7 +1091,7 @@ func _process(delta: float) -> void:
 
 	if _hitmarker_timer > 0.0:
 		_hitmarker_timer -= delta
-		_hitmarker_rect.color.a = maxf(0.0, _hitmarker_timer / 0.12 * 0.88)
+		_hitmarker_rect.color.a = maxf(0.0, _hitmarker_timer / maxf(0.01, _hitmarker_dur) * 0.92)
 
 	if _damage_flash_a > 0.0:
 		_damage_flash_a = maxf(0.0, _damage_flash_a - delta * 1.1)
@@ -1038,12 +1105,12 @@ func _process(delta: float) -> void:
 			lbl.queue_free()
 			_floating_nums.remove_at(i)
 			continue
-		var wp: Vector3 = (it["pos"] as Vector3) + Vector3(0.0, delta * 1.45, 0.0)
+		var wp: Vector3 = (it["pos"] as Vector3) + Vector3(0.0, delta * float(it.get("rise", 1.45)), 0.0)
 		it["pos"] = wp
 		if _camera != null and not _camera.is_position_behind(wp):
 			var sp := _camera.unproject_position(wp)
 			lbl.visible = true
-			lbl.position = sp + Vector2(float(it["jx"]) - 12.0, -10.0)
+			lbl.position = sp + Vector2(float(it["jx"]), -10.0)
 			lbl.modulate.a = 1.0 - float(it["age"]) / float(it["dur"])
 		else:
 			lbl.visible = false

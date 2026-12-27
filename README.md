@@ -18,13 +18,19 @@ El işaretleriyle 4 kadim mührü kombine edip temel büyüler oluşturduğunuz 
 | `Scroll` / `Orta Tık` / `1-4` | 4 Kadim Mühür arasında geçiş yap |
 | `Sol Tık` (LMB) | Sol el seçili mührün parmak pozunu yapar |
 | `Sağ Tık` (RMB) | Sağ el seçili mührün parmak pozunu yapar |
-| `Q` | Sol elde tutulan temel büyüyü ateşler |
-| `E` | Sağ elde tutulan temel büyüyü ateşler |
-| `F` | **İki Eli Birleştir & Ateşle** (Kombine Büyü) |
+| `Q` | Sol elde tutulan temel büyüyü ateşler (boşsa `Mühür Kıvılcımı`) |
+| `E` | Sağ elde tutulan temel büyüyü ateşler (boşsa `Mühür Kıvılcımı`) |
+| `F` / `R` | **İki Eli Birleştir & Ateşle** (Kombine Büyü) |
 | `WASD` · `Space` · `Shift` | Hareket · Zıpla · Atılma (Dash) |
 | `F3` | Grafik Kalitesi Değiştir (`Ultra Performans / Dengeli / Yüksek / Ultra`) |
-| `Tab` / `K` | Mühür Kitabı (Keşfedilen büyüler ve tarifler) |
+| `Tab` / `K` | Mühür Kitabı (Keşfedilen büyüler, reaksiyonlar ve tarifler) |
 | `Esc` / `P` | Duraklat |
+
+## v0.6.0 Karakter, El Görünürlüğü & Savaş/Büyü Sistemi Sıfırdan Yeniden Tasarımı
+- **Hero-Stage 3/4 El Pozları & Tam Parmak Okunabilirliği (`scripts/HandsViewModel.gd`):** Tüm 9 el pozu `_make_hand_basis` ile `det > 0` garantili 3/4 kamera açısına taşındı; parmaklar artık üst üste binmeden ve alevler tarafından kapatılmadan net seçiliyor (`KUVVET`: 5 parmak açık avuç + cyan rün halkası, `ALEV`: dik 2 parmak kılıç mührü + kemik takipli parmak ucu alevi, `ŞOK`: çapraz boynuz çatalı + `index-tip ↔ pinky-tip` canlı yıldırım arkı, `GÖLGE`: avuç içi karanlık vakum küresi). Kompakt el alevleri mühür sırasında `amount_ratio=0.20` ile kısılıyor.
+- **Sıfırdan Savaş, Reaksiyon & Akış Sistemi (`scripts/SpellSystem.gd`, `scripts/SpellDefinitions.gd`):** Gerçek 3B hacimsel küre (`shaders/spell_orb.gdshader`) ve yatay hilal şok dalgası (`shaders/spell_wave.gdshader`), **`Q`/`E` Hızlı Mühür Kıvılcımı** (`0.28s`), **`0.14s` Füzyon Giriş Tamponu**, 4 **Element Reaksiyonu** (`AŞIRI YÜK!`, `PARÇALANMA!`, `TUTULMA!`, `ARK FIRTINA!`), **`Kadim Akış`** kombo çarpanı (`1.0× → 1.65×`) ve öldürmede **%35 Dash bekleme iadesi** eklendi.
+- **Tok Hareket, Gerçek Zamanlı Hitstop & Yeni Ses Motoru:** `PlayerController.gd` (`8.4 m/s`, coyote time `0.12s`, jump buffer `0.12s`, `19.5 m/s` dash, geri tepme/FOV kick), `EnemyUnit.gd` (`0.32s` saldırı telgrafı + element işaretleri + yukarı savurma) ve `SoundEngine.gd` (`44100 Hz`, 12 kanal katmanlı prosedürel SFX) sıfırdan yenilendi.
+- **Diegetik Crosshair Kanatları & Açık Alt Köşeler (`scripts/HudController.gd`):** `SOL | + | SAĞ` nişangâh kanatları, birleşime hazır **`[F] BİRLEŞTİR`** kapsülü ve ince alt-orta 4-mühür çubuğu ile sol/sağ alt köşeler 3B eldiven ve manşetler için tamamen açıldı.
 
 ## v0.5.0 Model & Görsel Sistem Overhaul (Blender 4.0 Pipeline)
 - **Hero FPS Eldivenler (`models/hands/{left,right}.glb`, `2,090` üçgen):** Exact 25 WebXR kemiği korunarak (`0.00000m` kemik sapması) **3B pahlı altın bilek manşeti** ve dirseğe uzanan **fasetli obsidyen önkol zırhı** (`y = 0.195m`) Blender 4.0'da modellendi. Örtüşmeyen UV yerleşimi üzerine `512×512` opak RGB anatomik çatlak/altın/dikiş maskeleri (`gauntlet_{left,right}_mask.png`) bake edildi; el alevleri `stylized_flame_atlas.png` (`256×256` SDF cel cutout, `10` parçacık) ile çizgi roman netliğine kavuştu.

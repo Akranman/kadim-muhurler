@@ -40,6 +40,40 @@ const SEALS: Array[Dictionary] = [
 	},
 ]
 
+const REACTIONS: Dictionary = {
+	"overload": {
+		"title": "AŞIRI YÜK!",
+		"color": Color("#fb923c"),
+		"radius": 5.2,
+		"damage": 42.0,
+		"knockback": 18.0,
+		"hitstop": 0.032,
+	},
+	"shatter": {
+		"title": "PARÇALANMA!",
+		"color": Color("#7dd3fc"),
+		"radius": 4.2,
+		"damage_mult": 1.75,
+		"hitstop": 0.036,
+	},
+	"eclipse": {
+		"title": "TUTULMA!",
+		"color": Color("#e879f9"),
+		"pull_radius": 6.4,
+		"burn_dps": 14.0,
+		"burn_duration": 4.0,
+		"hitstop": 0.030,
+	},
+	"arc_launch": {
+		"title": "ARK FIRTINA!",
+		"color": Color("#fde047"),
+		"chain_count": 2,
+		"damage": 30.0,
+		"stun_duration": 0.9,
+		"hitstop": 0.028,
+	},
+}
+
 const BASE_SPELLS: Dictionary = {
 	"0-0": {
 		"id": "kinetic_wave",
@@ -643,6 +677,32 @@ static func get_base_spell(seal_a: int, seal_b: int) -> Dictionary:
 	if BASE_SPELLS.has(key):
 		return BASE_SPELLS[key].duplicate(true)
 	return BASE_SPELLS["0-0"].duplicate(true)
+
+
+static func get_primary_element(spell: Dictionary) -> String:
+	if spell.has("element"):
+		return String(spell["element"])
+	var sp_id := String(spell.get("id", ""))
+	match sp_id:
+		"kinetic_wave", "gravity_crush", "storm_wall", "tectonic_collapse":
+			return "force"
+		"fireball", "magma_lance", "infernal_seed", "solar_meteor", "supernova", "ancient_ruin_beam":
+			return "flame"
+		"chain_lightning", "storm_hammer", "plasma_beam", "hyper_plasma", "lightning_inferno", "volcanic_thunder":
+			return "shock"
+		"void_orb", "shadow_spark", "dark_tempest", "abyss_singularity", "soul_harvest", "eclipse_arcs":
+			return "shadow"
+	var pair_val: Variant = spell.get("pair", null)
+	if pair_val is Array and (pair_val as Array).size() > 0:
+		var sid := posmod(int((pair_val as Array)[0]), 4)
+		return String(SEALS[sid]["key"])
+	if float(spell.get("burn_dps", 0.0)) > 0.0:
+		return "flame"
+	if int(spell.get("chain_count", 0)) > 0:
+		return "shock"
+	if float(spell.get("pull_radius", 0.0)) > 0.0:
+		return "shadow"
+	return "force"
 
 
 const MODIFIER_BY_ID: Dictionary = {

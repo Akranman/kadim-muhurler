@@ -22,10 +22,15 @@ var wall_slam_bonus := 0.0
 var burn_dps := 0.0
 var burn_timer := 0.0
 var burn_tick := 0.0
+var force_timer := 0.0
+var shock_timer := 0.0
+var void_timer := 0.0
 var stun_timer := 0.0
 var slow_factor := 0.0
 var slow_timer := 0.0
 var flash_timer := 0.0
+
+const WINDUP_DUR := 0.32
 
 var _model: Node3D
 var _anim_player: AnimationPlayer
@@ -34,6 +39,7 @@ var _materials: Array[ShaderMaterial] = []
 var _spawn_timer := 0.0
 var _death_timer := 0.0
 var _attack_cd := 0.8
+var _windup_timer := 0.0
 var _attack_anim_timer := 0.0
 var _run_clip := ""
 var _attack_clip := ""
@@ -182,6 +188,55 @@ func _play_clip(clip_name: String, blend: float = 0.16) -> void:
 		_current_clip = clip_name
 
 
+func apply_element_mark(elem: String, dur: float) -> void:
+	if not alive or dur <= 0.0:
+		return
+	match elem:
+		"force":
+			force_timer = maxf(force_timer, dur)
+		"flame":
+			burn_timer = maxf(burn_timer, dur)
+		"shock":
+			shock_timer = maxf(shock_timer, dur)
+		"shadow":
+			void_timer = maxf(void_timer, dur)
+
+
+func consume_reaction(incoming_elem: String) -> String:
+	if not alive:
+		return ""
+	match incoming_elem:
+		"shock":
+			if burn_timer > 0.0:
+				burn_timer = 0.0
+				return "overload"
+			if force_timer > 0.0:
+				force_timer = 0.0
+				return "arc_launch"
+		"flame":
+			if shock_timer > 0.0:
+				shock_timer = 0.0
+				return "overload"
+			if void_timer > 0.0:
+				void_timer = 0.0
+				return "eclipse"
+		"force":
+			if void_timer > 0.0:
+				void_timer = 0.0
+				return "shatter"
+			if shock_timer > 0.0:
+				shock_timer = 0.0
+				return "arc_launch"
+		"shadow":
+			if force_timer > 0.0:
+				force_timer = 0.0
+				return "shatter"
+			if burn_timer > 0.0:
+				burn_timer = 0.0
+				return "eclipse"
+	return ""
+
+
 func apply_damage(amount: float, opts: Dictionary = {}) -> void:
 	if not alive or amount <= 0.0:
 		return
@@ -195,6 +250,9 @@ func apply_damage(amount: float, opts: Dictionary = {}) -> void:
 		knock_vel.x += kb_dir.x * kb_strength
 		knock_vel.z += kb_dir.z * kb_strength
 		wall_slam_bonus = maxf(wall_slam_bonus, float(opts.get("wall_slam_bonus", 0.0)))
+
+	if bool(opts.get("pop_up", false)) and (is_on_floor() or velocity.y < 1.5):
+		velocity.y = 3.2
 
 	var b_dps := float(opts.get("burn_dps", 0.0))
 	var b_dur := float(opts.get("burn_duration", 0.0))
@@ -239,12 +297,14 @@ func tick_ai(delta: float, player: PlayerController) -> bool:
 			global_position.y -= delta * 1.4
 		return _death_timer > 0.0
 
-	# Shader hit flash / burn magma overlay (cached to avoid redundant uniform uploads)
+	# Shader hit flash / windup telegraph / burn magma overlay (cached to avoid redundant uniform uploads)
 	var target_flash := 0.0
 	var target_burn := 0.0
 	if flash_timer > 0.0:
 		flash_timer -= delta
 		target_flash = 1.0
+	elif _windup_timer > 0.0:
+		target_flash = 0.55
 	elif burn_timer > 0.0:
 		target_burn = 0.85
 
@@ -266,6 +326,10 @@ func tick_ai(delta: float, player: PlayerController) -> bool:
 			for mi in _meshes:
 				mi.set_surface_override_material(0, shared_mat)
 			_using_fx_mat = false
+
+	force_timer = maxf(0.0, force_timer - delta)
+	shock_timer = maxf(0.0, shock_timer - delta)
+	void_timer = maxf(0.0, void_timer - delta)
 
 	if burn_timer > 0.0:
 		burn_timer -= delta
@@ -300,27 +364,32 @@ func tick_ai(delta: float, player: PlayerController) -> bool:
 	var move_vec := Vector3.ZERO
 	if stun_timer > 0.0:
 		stun_timer -= delta
+		_windup_timer = 0.0
+	elif _windup_timer > 0.0:
+		_windup_timer -= delta
+		if _windup_timer <= 0.0:
+			_attack_cd = 2.4 if is_ranged else 1.35
+			if is_ranged:
+				ranged_attack.emit(global_position + Vector3(0.0, 1.45, 0.0), player.get_eye_position() - Vector3(0.0, 0.2, 0.0), attack_damage)
+			elif dist <= attack_range + 1.15:
+				player.take_damage(attack_damage)
 	elif dist > attack_range:
 		var dir := to_p.normalized()
 		move_vec = dir * (move_speed * (1.0 - slow_factor))
 		if _attack_anim_timer <= 0.0 and _run_clip != "":
 			_play_clip(_run_clip)
 	elif _attack_cd <= 0.0:
-		_attack_cd = 2.4 if is_ranged else 1.35
+		_windup_timer = WINDUP_DUR
 		_attack_anim_timer = 0.65
 		if _attack_clip != "":
 			_play_clip(_attack_clip, 0.1)
-		if is_ranged:
-			ranged_attack.emit(global_position + Vector3(0.0, 1.45, 0.0), player.get_eye_position() - Vector3(0.0, 0.2, 0.0), attack_damage)
-		else:
-			player.take_damage(attack_damage)
 
 	var prev_kb := knock_vel.length()
 	velocity.x = move_vec.x + knock_vel.x
 	velocity.z = move_vec.z + knock_vel.z
 	if not is_on_floor():
 		velocity.y -= 18.0 * delta
-	else:
+	elif velocity.y <= 0.0:
 		velocity.y = -0.1
 
 	move_and_slide()

@@ -23,6 +23,7 @@ var wave_spawn_timer := 0.0
 var wave_breather := 0.0
 var wave_clear_wait := 0.0
 var menu_angle := 0.0
+var _hitstop_timer := 0.0
 var stats: Dictionary = {}
 
 
@@ -102,6 +103,7 @@ func _ready() -> void:
 	player.jumped.connect(func(): hands.trigger_jump_impulse())
 	player.landed.connect(func(imp): hands.trigger_land_impulse(imp))
 	player.dashed.connect(func(): sound.play("dash"))
+	player.footstep.connect(func(): sound.play("footstep"))
 	player.damaged.connect(func(_hp, _max):
 		sound.play("hurt")
 		hud.flash_damage()
@@ -113,13 +115,22 @@ func _ready() -> void:
 		kills += 1
 		hud.update_score(score)
 	)
+	enemies.enemy_killed_at.connect(func(wpos, _val, col):
+		player.refund_dash_cooldown(0.35)
+		sound.play("kill_shatter")
+		spells.spawn_kill_burst(wpos, col)
+		hud.flash_kill_hitmarker()
+	)
 	enemies.enemy_damaged.connect(func(wpos, amt, crit, col):
 		hud.spawn_damage_number(wpos, amt, crit, col)
 	)
 
 	spells.state_changed.connect(func(st): hud.update_spell_state(st))
 	spells.banner_requested.connect(func(tier, title, desc, col): hud.show_banner(tier, title, desc, col))
-	spells.hit_confirmed.connect(func(_crit): hud.flash_hitmarker())
+	spells.hit_confirmed.connect(func(crit): hud.flash_hitmarker(crit))
+	spells.reaction_triggered.connect(func(wpos, title, col): hud.spawn_reaction_callout(wpos, title, col))
+	spells.flow_changed.connect(func(val, mult, combo): hud.update_flow(val, mult, combo))
+	spells.hitstop_requested.connect(func(dur): _hitstop_timer = maxf(_hitstop_timer, dur))
 
 	hud.start_clicked.connect(start_new_run)
 	hud.restart_clicked.connect(start_new_run)
@@ -192,6 +203,7 @@ func start_new_run() -> void:
 	kills = 0
 	wave = 1
 	wave_clear_wait = 0.0
+	_hitstop_timer = 0.0
 	hud.update_score(0)
 	player.reset_player()
 	menu_camera.current = false
@@ -317,8 +329,12 @@ func _physics_process(delta: float) -> void:
 	if state != "playing":
 		return
 	var dt := minf(0.05, delta)
-	spells.tick_spells(dt)
-	enemies.tick_enemies(dt, player)
+	var combat_dt := dt
+	if _hitstop_timer > 0.0:
+		_hitstop_timer = maxf(0.0, _hitstop_timer - dt)
+		combat_dt = dt * 0.06
+	spells.tick_spells(combat_dt)
+	enemies.tick_enemies(combat_dt, player)
 
 	# Gentle soft horizontal separation so enemies never overlap into the player camera
 	var ppos := player.global_position
