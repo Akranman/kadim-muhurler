@@ -75,7 +75,7 @@ func _ready() -> void:
 	_vm_vp.msaa_3d = Viewport.MSAA_DISABLED
 	_vm_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	_vm_vp.handle_input_locally = false
-	_vm_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vm_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_vm_container.add_child(_vm_vp)
 
 	hands = HandsViewModel.new()
@@ -199,6 +199,7 @@ func start_new_run() -> void:
 	hud.set_camera(player.camera)
 	enemies.reset_all()
 	spells.reset_spells()
+	_vm_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_vm_container.visible = true
 	hud.show_hud()
 	state = "playing"
@@ -306,6 +307,7 @@ func _on_upgrade_picked(upgrade_id: String) -> void:
 
 func _trigger_gameover() -> void:
 	state = "gameover"
+	_vm_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	player.set_playing(false)
 	hud.set_gameplay_cursor_captured(false)
 	hud.show_gameover(wave, score, kills, spells.discovered_fusions.size())

@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://4gqojorsyxlu"
-path="res://.godot/imported/Skeleton_Rogue_skeleton_texture.png-e0b0663557689233d044f41f72647c8b.ctex"
+uid="uid://capeiqhlmg6fs"
+path="res://.godot/imported/obsidian_skeleton_atlas.png-0aef983f8103757f2934effb04e3b0ed.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "661544b1e8ba10b5a0c98b638eae6d0b"
 }
 
 [deps]
 
-source_file="res://models/enemies/Skeleton_Rogue_skeleton_texture.png"
-dest_files=["res://.godot/imported/Skeleton_Rogue_skeleton_texture.png-e0b0663557689233d044f41f72647c8b.ctex"]
+source_file="res://models/enemies/obsidian_skeleton_atlas.png"
+dest_files=["res://.godot/imported/obsidian_skeleton_atlas.png-0aef983f8103757f2934effb04e3b0ed.ctex"]
 
 [params]
 
@@ -24,7 +21,7 @@ compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

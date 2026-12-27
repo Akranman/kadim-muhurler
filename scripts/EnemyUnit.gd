@@ -91,36 +91,64 @@ func setup(eid: int, etype: String, cfg: Dictionary, scene: PackedScene, wave_sc
 
 
 const SHADER_ENEMY := preload("res://shaders/astral_enemy.gdshader")
+const ATLAS_SKELETON := preload("res://models/enemies/obsidian_skeleton_atlas.png")
 
 const CLASS_ACCENTS := {
 	"minion": Color("#38bdf8"),
 	"rogue": Color("#a855f7"),
 	"warrior": Color("#f59e0b"),
-	"mage": Color("#d946ef"),
+	"mage": Color("#e879f9"),
 }
 
+static var _shared_body_mats: Dictionary = {}
+static var _shared_eye_mats: Dictionary = {}
+
+var _fx_body_mat: ShaderMaterial = null
+var _using_fx_mat := false
 var _last_flash_val := -1.0
 var _last_burn_val := -1.0
+
+
+static func _get_shared_body_mat(etype: String) -> ShaderMaterial:
+	if _shared_body_mats.has(etype):
+		return _shared_body_mats[etype] as ShaderMaterial
+	var smat := ShaderMaterial.new()
+	smat.shader = SHADER_ENEMY
+	smat.set_shader_parameter("albedo_tex", ATLAS_SKELETON)
+	smat.set_shader_parameter("accent_color", CLASS_ACCENTS.get(etype, Color("#38bdf8")))
+	smat.set_shader_parameter("hit_flash", 0.0)
+	smat.set_shader_parameter("burn_amount", 0.0)
+	_shared_body_mats[etype] = smat
+	return smat
+
+
+static func _get_shared_eye_mat(etype: String) -> StandardMaterial3D:
+	if _shared_eye_mats.has(etype):
+		return _shared_eye_mats[etype] as StandardMaterial3D
+	var accent: Color = CLASS_ACCENTS.get(etype, Color("#38bdf8"))
+	var emat := StandardMaterial3D.new()
+	emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	emat.albedo_color = accent.lightened(0.55)
+	emat.emission_enabled = true
+	emat.emission = accent
+	emat.emission_energy_multiplier = 2.6
+	_shared_eye_mats[etype] = emat
+	return emat
+
 
 func _collect_visuals(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		mi.extra_cull_margin = 1.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.material_override = null
+		var body_mat := _get_shared_body_mat(enemy_type)
+		var surf_cnt := mi.mesh.get_surface_count() if mi.mesh != null else 1
+		mi.set_surface_override_material(0, body_mat)
+		if surf_cnt > 1:
+			mi.set_surface_override_material(1, _get_shared_eye_mat(enemy_type))
 		_meshes.append(mi)
-		var orig := mi.get_active_material(0)
-		var tex: Texture2D = null
-		if orig is StandardMaterial3D:
-			tex = (orig as StandardMaterial3D).albedo_texture
-		var smat := ShaderMaterial.new()
-		smat.shader = SHADER_ENEMY
-		if tex != null:
-			smat.set_shader_parameter("albedo_tex", tex)
-		smat.set_shader_parameter("accent_color", CLASS_ACCENTS.get(enemy_type, Color("#38bdf8")))
-		smat.set_shader_parameter("hit_flash", 0.0)
-		smat.set_shader_parameter("burn_amount", 0.0)
-		mi.material_override = smat
-		_materials.append(smat)
+		_materials.append(body_mat)
 	for child in node.get_children():
 		_collect_visuals(child)
 
@@ -223,9 +251,21 @@ func tick_ai(delta: float, player: PlayerController) -> bool:
 	if target_flash != _last_flash_val or target_burn != _last_burn_val:
 		_last_flash_val = target_flash
 		_last_burn_val = target_burn
-		for m in _materials:
-			m.set_shader_parameter("hit_flash", target_flash)
-			m.set_shader_parameter("burn_amount", target_burn)
+		var needs_fx := (target_flash > 0.0 or target_burn > 0.0)
+		var shared_mat := _get_shared_body_mat(enemy_type)
+		if needs_fx:
+			if _fx_body_mat == null:
+				_fx_body_mat = shared_mat.duplicate() as ShaderMaterial
+			_fx_body_mat.set_shader_parameter("hit_flash", target_flash)
+			_fx_body_mat.set_shader_parameter("burn_amount", target_burn)
+			if not _using_fx_mat:
+				for mi in _meshes:
+					mi.set_surface_override_material(0, _fx_body_mat)
+				_using_fx_mat = true
+		elif _using_fx_mat:
+			for mi in _meshes:
+				mi.set_surface_override_material(0, shared_mat)
+			_using_fx_mat = false
 
 	if burn_timer > 0.0:
 		burn_timer -= delta

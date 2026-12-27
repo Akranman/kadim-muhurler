@@ -1,27 +1,11 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
 
-uniform vec4 core_color : source_color = vec4(1.0, 0.92, 0.36, 1.0);
-uniform vec4 mid_color : source_color = vec4(1.0, 0.40, 0.03, 1.0);
-uniform vec4 edge_color : source_color = vec4(0.80, 0.12, 0.01, 1.0);
-uniform float emission_boost : hint_range(0.5, 4.0) = 1.06;
-
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-
-float noise2(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(
-		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-		u.y
-	);
-}
+uniform sampler2D flame_tex : filter_linear_mipmap;
+uniform vec4 core_color : source_color = vec4(1.0, 0.86, 0.25, 1.0);
+uniform vec4 mid_color : source_color = vec4(1.0, 0.38, 0.02, 1.0);
+uniform vec4 edge_color : source_color = vec4(0.72, 0.09, 0.0, 1.0);
+uniform float emission_boost : hint_range(0.5, 2.5) = 1.04;
 
 void vertex() {
 	mat4 mat_world = mat4(
@@ -34,27 +18,22 @@ void vertex() {
 }
 
 void fragment() {
-	float x = (UV.x - 0.5) * 2.0;
-	float y = 1.0 - UV.y;
+	float tip_weight = pow(clamp(1.0 - UV.y, 0.0, 1.0), 1.35);
+	float sway = sin((1.0 - UV.y) * 8.0 - TIME * 7.5 + COLOR.r * 6.28) * 0.055 * tip_weight;
+	vec2 f_uv = clamp(vec2(UV.x + sway, UV.y), vec2(0.01), vec2(0.99));
 
-	// 0-loop organic flame turbulence (two direct noise2 fetches)
-	float n1 = noise2(vec2(x * 2.2 + TIME * 0.4, y * 2.8 - TIME * 4.4));
-	float n2 = noise2(vec2(x * 4.6 - TIME * 0.8, y * 4.4 - TIME * 5.8));
-	float curl = (n1 - 0.5) * (0.35 + 0.95 * y) + sin(y * 9.0 - TIME * 7.5) * 0.14 * y;
-	float base_belly = sin(clamp(y, 0.0, 1.0) * 3.14159);
-	float half_w = mix(0.62, 0.12, y * y) * (0.55 + 0.55 * base_belly);
+	vec4 f = texture(flame_tex, f_uv);
+	// Crisp stepped cel cutout from SDF alpha channel
+	float outer_a = smoothstep(0.42, 0.50, f.a);
+	float rim_m = smoothstep(0.32, 0.48, f.b);
+	float mid_m = smoothstep(0.26, 0.56, f.g);
+	float core_m = smoothstep(0.64, 0.88, f.r);
 
-	float dist = abs(x + curl) / max(0.06, half_w);
-	float body = 1.0 - smoothstep(0.45, 1.05, dist + (n2 - 0.45) * 0.72 * (0.3 + y));
-	float vert = smoothstep(0.0, 0.22, y) * (1.0 - smoothstep(0.55, 0.98, y + (n2 - 0.5) * 0.35));
-	float flame = clamp(body * vert * (0.85 + 0.55 * n1), 0.0, 1.0);
+	vec3 dark_rim = vec3(0.51, 0.06, 0.0) * (1.0 - smoothstep(0.0, 0.5, mid_m)) + edge_color.rgb * 0.30;
+	vec3 col = mix(dark_rim, edge_color.rgb, rim_m);
+	col = mix(col, mid_color.rgb, mid_m);
+	col = mix(col, core_color.rgb, core_m);
 
-	float heat = clamp(flame * (1.15 - y * 0.52), 0.0, 1.0);
-	vec3 col = edge_color.rgb;
-	col = mix(col, mid_color.rgb, smoothstep(0.18, 0.40, heat));
-	col = mix(col, core_color.rgb, smoothstep(0.56, 0.78, heat));
-
-	float alpha = smoothstep(0.16, 0.34, flame) * COLOR.a;
-	ALBEDO = col * emission_boost;
-	ALPHA = alpha;
+	ALBEDO = min(col * emission_boost, vec3(1.15));
+	ALPHA = outer_a * COLOR.a;
 }

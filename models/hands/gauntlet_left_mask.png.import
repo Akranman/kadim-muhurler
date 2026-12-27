@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bixl5woxgb5nl"
-path="res://.godot/imported/Skeleton_Mage_skeleton_texture.png-18e5d97d6c7924c90482edd1c48f24f7.ctex"
+uid="uid://pc4sm5exhtd0"
+path="res://.godot/imported/gauntlet_left_mask.png-4f4decde45ec7725cd5cffc2e3b4ddaf.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "661544b1e8ba10b5a0c98b638eae6d0b"
 }
 
 [deps]
 
-source_file="res://models/enemies/Skeleton_Mage_skeleton_texture.png"
-dest_files=["res://.godot/imported/Skeleton_Mage_skeleton_texture.png-18e5d97d6c7924c90482edd1c48f24f7.ctex"]
+source_file="res://models/hands/gauntlet_left_mask.png"
+dest_files=["res://.godot/imported/gauntlet_left_mask.png-4f4decde45ec7725cd5cffc2e3b4ddaf.ctex"]
 
 [params]
 
@@ -24,7 +21,7 @@ compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
